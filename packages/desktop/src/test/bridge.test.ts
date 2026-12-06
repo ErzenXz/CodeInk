@@ -464,15 +464,15 @@ test("a new agent receives handoff context without adding it to the visible user
   expect(nativePrompt).toContain("Current request:\nContinue with Codex")
   expect(nativePrompt).not.toContain("SECRET_OUTPUT")
   expect(bridge.handoffPrompt(created.data.id)).toBe(nativePrompt)
-  expect(bridge.sessions.get(created.data.id).handoff).toMatchObject({
-    fromSessionID: "source-session",
-    fromAgentID: "claude",
-    context: expect.stringContaining("Keep the tests passing"),
-  })
+  const handoff = bridge.sessions.get(created.data.id).handoff
+  expect(handoff?.fromSessionID).toBe("source-session")
+  expect(handoff?.fromAgentID).toBe("claude")
+  expect(handoff?.context).toContain("Keep the tests passing")
   expect(legacySession(bridge.sessions.get(created.data.id))).toMatchObject({
     codeinkHandoff: { fromSessionID: "source-session", fromAgentID: "claude" },
   })
   expect(JSON.stringify(legacySession(bridge.sessions.get(created.data.id)))).not.toContain("Keep the tests passing")
+  await bridge.store.save()
   const reloaded = new WorkspaceStore(join(directory, "agents.json"))
   await reloaded.load()
   expect(reloaded.state.sessions.find((item) => item.id === created.data.id)?.handoff?.context).toContain(
