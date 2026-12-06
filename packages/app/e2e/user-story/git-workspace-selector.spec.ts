@@ -47,7 +47,6 @@ for (const known of [true, false]) {
     }, directory)
 
     await page.goto("/")
-    await page.locator('[data-action="home-new-session"]').click()
     await expect(page.locator('[data-component="new-session-context"]')).toContainText("main")
     await page.locator('[data-component="new-session-context"]').getByRole("button", { name: /main/i }).click()
     await expect(page.getByRole("menu")).toContainText("New workspace")

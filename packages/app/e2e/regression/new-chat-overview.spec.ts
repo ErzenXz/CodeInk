@@ -63,9 +63,8 @@ test("keeps the project overview in top bar mode and shows context only for a ne
   }, fixture.directory)
 
   await page.goto("/")
-  await expect(page.locator('[data-component="home-session-search"]')).toBeVisible()
+  await expect(page).toHaveURL(/\/new-session/)
   await expect(page.getByRole("complementary", { name: "Sessions" })).toHaveCount(0)
-  await page.locator('[data-action="home-new-session"]').click()
   await expect(page.locator('[data-component="new-session-context"]')).toBeVisible()
   await expect(page.locator('[data-component="new-session-context"]')).toContainText("Local")
   await expect(page.locator('[data-component="new-session-context"]')).toContainText("main")

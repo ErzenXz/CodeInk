@@ -1,5 +1,5 @@
 import { Collapsible } from "@kobalte/core/collapsible"
-import type { JSX } from "solid-js"
+import { Show, type JSX } from "solid-js"
 import { TextShimmerV2 } from "@codeink/ui/v2/text-shimmer-v2"
 import { ChevronIcon } from "./basic-tool-v2"
 import "./basic-tool-v2.css"
@@ -8,6 +8,8 @@ import "./basic-tool-v2.css"
 export function ToolGroupV2(props: {
   summary: string
   partIDs: string
+  /** Optional inline diff stats (+N -M) shown next to the summary. */
+  diff?: JSX.Element
   /** "work" is the finished-turn fold: a divider rule and an unindented step list. */
   variant?: "tools" | "work"
   active?: boolean
@@ -29,6 +31,9 @@ export function ToolGroupV2(props: {
           <span data-slot="basic-tool-v2-title">
             <TextShimmerV2 text={props.summary} active={!!props.active} />
           </span>
+          <Show when={props.diff}>
+            <span data-slot="basic-tool-v2-diff">{props.diff}</span>
+          </Show>
           <span data-slot="basic-tool-v2-chevron-wrap">
             <ChevronIcon />
           </span>

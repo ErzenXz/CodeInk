@@ -25,6 +25,7 @@ import {
   MessageDivider,
   Part as MessagePart,
   partDefaultOpen,
+  toolGroupDiffStats,
   toolGroupSummary,
   type UserActions,
 } from "@codeink/session-ui/message-part"
@@ -1045,10 +1046,12 @@ export function MessageTimeline(props: {
           .filter((part): part is ToolPart => part?.type === "tool")
       })
       const openKey = () => `context:${row().group.key}`
+      const diffStats = createMemo(() => toolGroupDiffStats(parts()))
 
       return (
         <ToolGroupV2
           summary={toolGroupSummary(parts(), i18n)}
+          diff={diffStats() ? <DiffChanges changes={diffStats()!} /> : undefined}
           partIDs={parts()
             .map((part) => part.id)
             .join(",")}
@@ -1304,6 +1307,13 @@ export function MessageTimeline(props: {
                       }),
               })
         }
+        const workTools = createMemo(() => {
+          const refs = workRow().groups.flatMap((group) => (group.type === "part" ? [group.ref] : group.refs))
+          return refs
+            .map((ref) => getMsgPart(ref.messageID, ref.partID))
+            .filter((part): part is ToolPart => part?.type === "tool")
+        })
+        const workDiffStats = createMemo(() => toolGroupDiffStats(workTools()))
         return (
           <TimelineRowFrame row={workRow}>
             <div data-slot="session-turn-message-container" class="w-full px-4 md:px-5">
@@ -1311,6 +1321,7 @@ export function MessageTimeline(props: {
                 <ToolGroupV2
                   variant="work"
                   summary={summary()}
+                  diff={workDiffStats() ? <DiffChanges changes={workDiffStats()!} /> : undefined}
                   partIDs={workRow()
                     .groups.flatMap((group) =>
                       group.type === "part" ? [group.ref.partID] : group.refs.map((ref) => ref.partID),

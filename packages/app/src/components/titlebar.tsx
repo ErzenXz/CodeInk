@@ -431,9 +431,23 @@ export function Titlebar(props: { update?: TitlebarUpdate; debugTools?: { visibl
               const key = tabProject(current)
               if (key) tabs.setProjectFocus(key)
             })
+            const isTabLive = (tab: Tab) => {
+              if (tab.type !== "session") return false
+              const conn = global.servers.list().find((item) => ServerConnection.key(item) === tab.server)
+              if (!conn) return false
+              const data = global.ensureServerCtx(conn).sync.session.data
+              const status = data.session_status[tab.sessionId]
+              if (status && status.type !== "idle") return true
+              if ((data.permission[tab.sessionId]?.length ?? 0) > 0) return true
+              if ((data.question[tab.sessionId]?.length ?? 0) > 0) return true
+              return false
+            }
             const visibleTabs = createMemo(() => {
-              if (!projectTabs()) return tabsStore
               const current = currentTab()
+              if (!projectTabs()) {
+                // Topbar mode shows only the currently open tab and any actively running / attention sessions.
+                return tabsStore.filter((tab) => tab === current || isTabLive(tab))
+              }
               const focus = tabs.projectFocus()
               // Drafts join the row only while on screen, matching the sidebar, which lists chats once sent.
               return tabsStore.filter(

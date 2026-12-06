@@ -28,14 +28,15 @@ test("collapses and restores the full session sidebar", async ({ page }) => {
 
   await page.goto(`/server/${Buffer.from(fixture.serverKey).toString("base64url")}/session/${fixture.targetID}`)
   const sidebar = page.getByRole("complementary", { name: "Sessions" })
-  const toggle = page.locator('[data-slot="titlebar-v2"]').getByRole("button", { name: "Toggle sidebar" })
+  const sidebarToggle = sidebar.getByRole("button", { name: "Toggle sidebar" })
+  const titlebarToggle = page.locator('[data-slot="titlebar-v2"]').getByRole("button", { name: "Toggle sidebar" })
   await expect(sidebar).toBeVisible()
-  await toggle.click()
+  await sidebarToggle.click()
   await expect(sidebar).toBeHidden()
-  await expect(toggle).toHaveAttribute("aria-expanded", "false")
-  await toggle.click()
+  await expect(titlebarToggle).toHaveAttribute("aria-expanded", "false")
+  await titlebarToggle.click()
   await expect(sidebar).toBeVisible()
-  await expect(toggle).toHaveAttribute("aria-expanded", "true")
+  await expect(sidebarToggle).toHaveAttribute("aria-expanded", "true")
 })
 
 test("shows two active sessions in separate panes", async ({ page }) => {
@@ -118,7 +119,7 @@ test("shows project sessions and activity in the sidebar, then moves to the top 
       height: element.getBoundingClientRect().height,
       fits: element.scrollWidth <= element.clientWidth,
     })),
-  ).toEqual({ height: 32, fits: true })
+  ).toEqual({ height: 28, fits: true })
   await expect(sidebar.locator('[data-action="sidebar-view"]')).toContainText("Sessions")
   await expect(sidebar.locator('[data-action="sidebar-search-toggle"]')).toBeVisible()
   await expect(sidebar.locator('[data-action="sidebar-filters"]')).toBeVisible()
@@ -135,8 +136,8 @@ test("shows project sessions and activity in the sidebar, then moves to the top 
       .locator(`[data-session-id="${fixture.sourceID}"]`)
       .evaluate(
         (element) =>
-          element.querySelector('[data-slot="sidebar-session-state"]')!.getBoundingClientRect().right <=
-          element.querySelector('[data-slot="sidebar-session-title"]')!.getBoundingClientRect().left,
+          element.querySelector('[data-slot="sidebar-session-state"]')!.getBoundingClientRect().left >=
+          element.querySelector('[data-slot="sidebar-session-title"]')!.getBoundingClientRect().right,
       ),
   ).toBe(true)
   await expect(sidebar.locator(`[data-session-id="${fixture.targetID}"]`)).toBeHidden()
@@ -153,10 +154,9 @@ test("shows project sessions and activity in the sidebar, then moves to the top 
   await sidebar.locator('[data-action="sidebar-view"]').click()
   await page.getByRole("menuitemradio", { name: "All" }).click()
   await sidebar.locator('[data-action="sidebar-search-toggle"]').click()
-  await sidebar.locator('[data-action="sidebar-search-input"]').fill(fixture.expected.targetTitle)
-  await expect(sidebar.locator(`[data-session-id="${fixture.targetID}"]`)).toBeVisible()
-  await expect(sidebar.locator(`[data-session-id="${fixture.sourceID}"]`)).toBeHidden()
-  await sidebar.locator('[data-action="sidebar-search-toggle"]').click()
+  await expect(page.getByRole("dialog")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("dialog")).toBeHidden()
 
   await sidebar.locator('[data-action="sidebar-settings"]').click()
   await expect(page).toHaveURL(/\/settings/)
@@ -216,7 +216,7 @@ test("reuses an empty draft when New chat is clicked repeatedly", async ({ page 
   await sidebar.locator('[data-action="sidebar-new-session"]').click()
 
   await expect(page).toHaveURL(new RegExp(`draftId=${first}`))
-  await expect(sidebar.locator('[data-action="sidebar-session"]').filter({ hasText: "New chat" })).toHaveCount(1)
+  await expect(sidebar.locator('[data-action="sidebar-session"]').filter({ hasText: "New chat" })).toHaveCount(0)
 
   await page.locator('[data-component="prompt-input-v2"] [data-component="prompt-input"]').fill("unfinished idea")
   await sidebar.locator('[data-action="sidebar-new-session"]').click()
@@ -268,8 +268,7 @@ test("collapses previously saved empty drafts", async ({ page }) => {
 
   await page.goto("/new-session?draftId=draft_saved_b")
   const sidebar = page.getByRole("complementary", { name: "Sessions" })
-  await expect(sidebar.locator("[data-draft-id]")).toHaveCount(1)
-  await expect(sidebar.locator('[data-draft-id="draft_saved_b"]')).toBeVisible()
+  await expect(sidebar.locator("[data-draft-id]")).toHaveCount(0)
   await sidebar.locator('[data-action="sidebar-new-session"]').click()
   await expect(page).toHaveURL(/draftId=draft_saved_b/)
   await expect
@@ -473,7 +472,7 @@ test("offers project and chat right-click actions", async ({ page }) => {
   await page.locator('[data-action="sidebar-project-new-chat"]').click()
   await expect(page).toHaveURL(/\/new-session\?draftId=/)
   await expect(page.locator('[data-component="prompt-input-v2"]')).toBeVisible()
-  await expect(project.locator("[data-draft-id]")).toBeVisible()
+  await expect(project.locator("[data-draft-id]")).toHaveCount(0)
 
   const chat = project.locator(`[data-session-id="${fixture.targetID}"]`)
   await chat.click({ button: "right" })

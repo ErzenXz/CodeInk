@@ -844,6 +844,30 @@ export function toolGroupSummary(parts: ToolPart[], i18n: UiI18n) {
   return text.charAt(0).toLocaleUpperCase(i18n.locale()) + text.slice(1)
 }
 
+/** Aggregate +additions / -deletions across edit/write tools in a collapsed group. */
+export function toolGroupDiffStats(parts: ToolPart[]): { additions: number; deletions: number } | undefined {
+  let additions = 0
+  let deletions = 0
+  for (const part of parts) {
+    if (!EDIT_TOOLS.has(part.tool)) continue
+    const metadata = "metadata" in part.state ? (part.state.metadata as Record<string, unknown> | undefined) : undefined
+    const filediff = metadata?.filediff as { additions?: number; deletions?: number; patch?: string } | undefined
+    const input = (part.state.input ?? {}) as Record<string, unknown>
+    const stats =
+      part.tool === "write"
+        ? (filediff && estimateEditStats(filediff)) ||
+          (typeof input.content === "string" && input.content
+            ? { additions: input.content.split("\n").length, deletions: 0 }
+            : undefined)
+        : estimateEditStats(filediff, input.oldString, input.newString)
+    if (!stats) continue
+    additions += stats.additions
+    deletions += stats.deletions
+  }
+  if (additions === 0 && deletions === 0) return undefined
+  return { additions, deletions }
+}
+
 function toolGroupKind(part: ToolPart) {
   if (EDIT_TOOLS.has(part.tool)) return "edit"
   if (CONTEXT_GROUP_TOOLS.has(part.tool) && part.tool !== "read") return "search"
@@ -1795,19 +1819,104 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
               onClick={handleCopy}
               aria-label={copied() ? i18n.t("ui.message.copied") : i18n.t("ui.message.copyResponse")}
             />
-            <Show when={meta()}>
+            <SpeakResponseButton text={text} />
+            <Show when={meta() || formatMessageAge((props.message as AssistantMessage).time?.completed ?? (props.message as AssistantMessage).time?.created)}>
               <span
                 data-slot="text-part-meta"
-                class="text-12-regular text-text-weak cursor-default"
+                class="text-12-regular text-v2-text-text-faint cursor-default"
                 title={weeklyDelta() ? i18n.t("ui.message.weeklyDeltaHint") : undefined}
               >
-                {meta()}
+                {[
+                  formatMessageAge(
+                    (props.message as AssistantMessage).time?.completed ??
+                      (props.message as AssistantMessage).time?.created,
+                  ),
+                  meta(),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </span>
             </Show>
           </div>
         </Show>
       </div>
     </Show>
+  )
+}
+
+function formatMessageAge(timestamp?: number) {
+  if (!timestamp) return undefined
+  const seconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000))
+  if (seconds < 45) return "Just now"
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes}m ago`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h ago`
+  const days = Math.floor(hours / 24)
+  return `${days}d ago`
+}
+
+function SpeakResponseButton(props: { text: () => string }) {
+  const [speaking, setSpeaking] = createSignal(false)
+  const supported = typeof window !== "undefined" && "speechSynthesis" in window
+
+  const toggle = () => {
+    if (!supported) return
+    if (speaking()) {
+      window.speechSynthesis.cancel()
+      setSpeaking(false)
+      return
+    }
+    const content = props.text().trim()
+    if (!content) return
+    window.speechSynthesis.cancel()
+    const utterance = new SpeechSynthesisUtterance(content)
+    utterance.onend = () => setSpeaking(false)
+    utterance.onerror = () => setSpeaking(false)
+    setSpeaking(true)
+    window.speechSynthesis.speak(utterance)
+  }
+
+  onCleanup(() => {
+    if (speaking() && supported) window.speechSynthesis.cancel()
+  })
+
+  if (!supported) return null
+  return (
+    <Tooltip value={speaking() ? "Stop reading" : "Read aloud"} placement="top">
+      <button
+        type="button"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={toggle}
+        aria-label={speaking() ? "Stop reading" : "Read aloud"}
+        class="flex size-6 items-center justify-center rounded-md text-v2-text-text-faint transition-colors hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base"
+      >
+        <Show
+          when={!speaking()}
+          fallback={
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <rect x="4" y="4" width="8" height="8" rx="1.5" />
+            </svg>
+          }
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+          </svg>
+        </Show>
+      </button>
+    </Tooltip>
   )
 }
 
@@ -2285,6 +2394,47 @@ ToolRegistry.register({
   },
 })
 
+function estimateEditStats(
+  filediff: { additions?: number; deletions?: number; patch?: string } | undefined,
+  oldString?: unknown,
+  newString?: unknown,
+): { additions: number; deletions: number } | undefined {
+  if (
+    filediff &&
+    typeof filediff.additions === "number" &&
+    typeof filediff.deletions === "number" &&
+    (filediff.additions > 0 || filediff.deletions > 0)
+  ) {
+    return { additions: filediff.additions, deletions: filediff.deletions }
+  }
+  if (typeof filediff?.patch === "string" && filediff.patch) {
+    let additions = 0
+    let deletions = 0
+    for (const line of filediff.patch.split("\n")) {
+      if (line.startsWith("+") && !line.startsWith("+++")) additions += 1
+      else if (line.startsWith("-") && !line.startsWith("---")) deletions += 1
+    }
+    if (additions > 0 || deletions > 0) return { additions, deletions }
+  }
+  const before = typeof oldString === "string" ? oldString : ""
+  const after = typeof newString === "string" ? newString : ""
+  if (!before && !after) return undefined
+  const oldLines = before ? before.split("\n") : []
+  const newLines = after ? after.split("\n") : []
+  let start = 0
+  while (start < oldLines.length && start < newLines.length && oldLines[start] === newLines[start]) start += 1
+  let endOld = oldLines.length - 1
+  let endNew = newLines.length - 1
+  while (endOld >= start && endNew >= start && oldLines[endOld] === newLines[endNew]) {
+    endOld -= 1
+    endNew -= 1
+  }
+  const additions = Math.max(0, endNew - start + 1)
+  const deletions = Math.max(0, endOld - start + 1)
+  if (additions === 0 && deletions === 0) return undefined
+  return { additions, deletions }
+}
+
 ToolRegistry.register({
   name: "edit",
   render(props) {
@@ -2292,8 +2442,11 @@ ToolRegistry.register({
     const fileComponent = useFileComponent()
     const diagnostics = createMemo(() => getDiagnostics(props.metadata.diagnostics, props.input.filePath))
     const path = createMemo(() => props.metadata?.filediff?.file || props.input.filePath || "")
-    const filename = () => getFilename(props.input.filePath ?? "")
+    const filename = () => getFilename(path())
     const pending = () => props.status === "pending" || props.status === "running"
+    const diffStats = createMemo(() =>
+      estimateEditStats(props.metadata?.filediff, props.input.oldString, props.input.newString),
+    )
     const diffSource = createMemo(
       () => {
         const filediff = props.metadata?.filediff
@@ -2346,19 +2499,19 @@ ToolRegistry.register({
                   <span data-slot="message-part-title-text">
                     <TextShimmer text={i18n.t("ui.messagePart.title.edit")} active={pending()} />
                   </span>
-                  <Show when={!pending()}>
+                  <Show when={filename()}>
                     <span data-slot="message-part-title-filename">{filename()}</span>
                   </Show>
                 </div>
-                <Show when={!pending() && props.input.filePath?.includes("/")}>
+                <Show when={path().includes("/")}>
                   <div data-slot="message-part-path">
-                    <span data-slot="message-part-directory">{getDirectory(props.input.filePath!)}</span>
+                    <span data-slot="message-part-directory">{getDirectory(path())}</span>
                   </div>
                 </Show>
               </div>
               <div data-slot="message-part-actions">
-                <Show when={!pending() && props.metadata.filediff}>
-                  <DiffChanges changes={props.metadata.filediff} />
+                <Show when={diffStats()}>
+                  {(stats) => <DiffChanges changes={stats()} />}
                 </Show>
               </div>
             </div>
@@ -2368,8 +2521,8 @@ ToolRegistry.register({
             <ToolFileAccordion
               path={path()}
               actions={
-                <Show when={!pending() && props.metadata.filediff}>
-                  <DiffChanges changes={props.metadata.filediff!} />
+                <Show when={diffStats()}>
+                  {(stats) => <DiffChanges changes={stats()} />}
                 </Show>
               }
             >
@@ -2398,8 +2551,17 @@ ToolRegistry.register({
     const fileComponent = useFileComponent()
     const diagnostics = createMemo(() => getDiagnostics(props.metadata.diagnostics, props.input.filePath))
     const path = createMemo(() => props.input.filePath || "")
-    const filename = () => getFilename(props.input.filePath ?? "")
+    const filename = () => getFilename(path())
     const pending = () => props.status === "pending" || props.status === "running"
+    const writeStats = createMemo(() => {
+      if (props.metadata?.filediff) {
+        const stats = estimateEditStats(props.metadata.filediff)
+        if (stats) return stats
+      }
+      const content = typeof props.input.content === "string" ? props.input.content : ""
+      if (!content) return undefined
+      return { additions: content.split("\n").length, deletions: 0 }
+    })
     return (
       <div data-component="write-tool">
         <BasicTool
@@ -2413,17 +2575,21 @@ ToolRegistry.register({
                   <span data-slot="message-part-title-text">
                     <TextShimmer text={i18n.t("ui.messagePart.title.write")} active={pending()} />
                   </span>
-                  <Show when={!pending()}>
+                  <Show when={filename()}>
                     <span data-slot="message-part-title-filename">{filename()}</span>
                   </Show>
                 </div>
-                <Show when={!pending() && props.input.filePath?.includes("/")}>
+                <Show when={path().includes("/")}>
                   <div data-slot="message-part-path">
-                    <span data-slot="message-part-directory">{getDirectory(props.input.filePath!)}</span>
+                    <span data-slot="message-part-directory">{getDirectory(path())}</span>
                   </div>
                 </Show>
               </div>
-              <div data-slot="message-part-actions">{/* <DiffChanges diff={diff} /> */}</div>
+              <div data-slot="message-part-actions">
+                <Show when={writeStats()}>
+                  {(stats) => <DiffChanges changes={stats()} />}
+                </Show>
+              </div>
             </div>
           }
         >

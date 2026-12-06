@@ -135,9 +135,9 @@ export namespace Timeline {
         assistantPartRefs.some(
           (ref) => ref.part.type === "tool" && ["pending", "running"].includes(ref.part.state.status),
         ))
-    // Keep live tool rows mounted & index-stable as calls arrive so the virtualizer never jumps mid-stream.
-    // Once the turn settles, all intermediate tools and thinking fold cleanly into one collapsible WorkSummary.
-    const grouping = running ? { tool: isGroupedTool, min: Number.POSITIVE_INFINITY } : toolRuns
+    // Group consecutive runs of 2+ tool calls between text blocks into one clean collapsible summary row
+    // both live and when settled; once the turn finishes, all intermediate work folds into one WorkSummary.
+    const grouping = toolRuns
     const settled = !running && !interrupted && !error
     const answerStart = assistantPartRefs.findLastIndex((ref) => ref.part.type !== "text") + 1
     const answered = answerStart > 0 && answerStart < assistantPartRefs.length
@@ -230,11 +230,19 @@ export namespace Timeline {
       assistantGroupIndex += 1
     })
 
-    if (isActive && status === "busy" && !error && (showReasoning ? assistantPartRefs.length === 0 : true)) {
+    const lastPart = assistantPartRefs.at(-1)?.part
+    const waitingAfterTool =
+      lastPart?.type === "tool" && !["pending", "running"].includes(lastPart.state.status)
+    if (
+      isActive &&
+      status === "busy" &&
+      !error &&
+      (showReasoning ? assistantPartRefs.length === 0 || waitingAfterTool : true)
+    ) {
       const heading = assistantMessages
         .flatMap((message) => getMessageParts(message.id))
         .map((part) => (part.type === "reasoning" && part.text ? reasoningHeading(part.text) : undefined))
-        .find((value): value is string => !!value)
+        .findLast((value): value is string => !!value)
 
       rows.push(
         new TimelineRow.Thinking({

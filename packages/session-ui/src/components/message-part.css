@@ -223,15 +223,15 @@
 
 [data-component="text-part"] {
   width: 100%;
-  margin-top: 24px;
+  margin-top: 0;
 
   [data-slot="text-part-body"] {
     margin-top: 0;
   }
 
   [data-slot="text-part-copy-wrapper"] {
-    min-height: 24px;
-    margin-top: 4px;
+    min-height: 20px;
+    margin-top: 2px;
     display: flex;
     align-items: center;
     justify-content: flex-start;

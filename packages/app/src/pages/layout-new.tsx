@@ -194,9 +194,7 @@ export default function NewLayout(props: ParentProps) {
                 type="button"
                 data-action="sidebar-search-toggle"
                 class="flex h-8 w-full shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] leading-5 font-[420] text-v2-text-text-base hover:bg-[var(--v2-glass-surface-hover)] transition-colors duration-150"
-                classList={{ "!bg-[var(--v2-glass-surface-pressed)]": state.sidebarSearchOpen }}
-                aria-pressed={state.sidebarSearchOpen}
-                onClick={() => setState({ sidebarSearchOpen: !state.sidebarSearchOpen, sidebarQuery: "" })}
+                onClick={() => command.trigger("command.palette")}
               >
                 <IconV2 name="magnifying-glass" size="normal" class="text-v2-icon-icon-muted" />
                 <span>Search</span>
