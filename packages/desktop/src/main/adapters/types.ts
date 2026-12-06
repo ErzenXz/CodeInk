@@ -1,5 +1,4 @@
 import type { Agent, AgentEvent, AgentRules, Answer, PromptAttachment } from "../../shared/types"
-import type { GatewayProvider } from "../gateway-keys"
 
 export type AdapterOptions = {
   agent: Agent
@@ -13,7 +12,6 @@ export type AdapterOptions = {
   /** Current access and speed rules; read at launch and, where the agent allows it, on every turn. */
   rules: () => AgentRules
   emit: (event: AgentEvent) => void
-  gatewayKey?: (provider: GatewayProvider) => string | undefined
 }
 export type Adapter = {
   configure?(model: string, variant?: string): void

@@ -140,6 +140,8 @@ test("new presets appear for existing users without overwriting customized execu
   const restored = new WorkspaceStore(join(directory, "state.json"))
   await restored.load()
   expect(restored.state.agents[0].command).toBe("/custom/codex")
-  expect(restored.state.agents.filter((a) => a.protocol === "acp")).toHaveLength(22)
+  expect(restored.state.agents.filter((a) => a.protocol === "acp")).toHaveLength(
+    defaults.filter((a) => a.protocol === "acp").length,
+  )
   expect(new Set(restored.state.agents.map((a) => a.id)).size).toBe(restored.state.agents.length)
 })

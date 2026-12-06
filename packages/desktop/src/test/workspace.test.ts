@@ -125,8 +125,9 @@ test("overlapping workspace saves keep the latest state", async () => {
 test("agent process failure becomes a visible session error", async () => {
   const directory = await mkdtemp(join(tmpdir(), "codeink-crash-"))
   const store = new WorkspaceStore(join(directory, "workspace.json"))
-  store.state.agents[0].command = process.execPath
-  store.state.agents[0].args = [join(import.meta.dirname, "fixtures/agent.ts"), "codex"]
+  const codexAgent = store.state.agents.find((a) => a.id === "codex")!
+  codexAgent.command = process.execPath
+  codexAgent.args = [join(import.meta.dirname, "fixtures/agent.ts"), "codex"]
   const sessions = new Sessions(store, process.env, () => {})
   cleanup.push(async () => {
     await sessions.dispose()
@@ -163,8 +164,9 @@ test("corrupt state is reported without overwriting the recovery source", async 
 test("resuming a process with reused native item IDs preserves every turn", async () => {
   const directory = await mkdtemp(join(tmpdir(), "codeink-resume-"))
   const store = new WorkspaceStore(join(directory, "agents.json"))
-  store.state.agents[0].command = process.execPath
-  store.state.agents[0].args = [join(import.meta.dirname, "fixtures/agent.ts"), "codex"]
+  const codexAgent = store.state.agents.find((a) => a.id === "codex")!
+  codexAgent.command = process.execPath
+  codexAgent.args = [join(import.meta.dirname, "fixtures/agent.ts"), "codex"]
   const sessions = new Sessions(store, process.env, () => {})
   cleanup.push(async () => {
     await sessions.dispose()
@@ -193,8 +195,9 @@ test("model and effort changes resume the native conversation and retain each tu
   const path = join(directory, "agents.json")
   const log = join(directory, "requests.jsonl")
   const store = new WorkspaceStore(path)
-  store.state.agents[0].command = process.execPath
-  store.state.agents[0].args = [join(import.meta.dirname, "fixtures/agent.ts"), "codex"]
+  const codexAgent = store.state.agents.find((a) => a.id === "codex")!
+  codexAgent.command = process.execPath
+  codexAgent.args = [join(import.meta.dirname, "fixtures/agent.ts"), "codex"]
   const sessions = new Sessions(store, { ...process.env, CODEINK_FIXTURE_RECORD: log }, () => {})
   cleanup.push(async () => {
     await sessions.dispose()

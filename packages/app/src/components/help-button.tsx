@@ -123,7 +123,7 @@ export function AgentInfoPopup() {
             onClick={() => {
               settings.general.dismissAgentToast()
               setDrawerOpen(false)
-              navigate("/settings?tab=codeink-agent")
+              navigate("/settings?tab=providers")
             }}
           >
             {language.t("help.agent.setup")}

@@ -265,7 +265,6 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   const motion = (value: number) => ({
     opacity: value,
     transform: `scale(${0.98 + value * 0.02})`,
-    filter: `blur(${(1 - value) * 2}px)`,
     "pointer-events": value > 0.5 ? ("auto" as const) : ("none" as const),
   })
   const buttons = createMemo(() => motion(buttonsSpring()))

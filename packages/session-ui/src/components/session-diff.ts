@@ -25,7 +25,7 @@ export type ViewDiff = {
   fileDiff: FileDiffMetadata
 }
 
-const diffCacheLimit = 16
+const diffCacheLimit = 8
 const patchFileDiffCache = new Map<string, FileDiffMetadata>()
 
 export function resolveFileDiff(diff: DiffSource) {

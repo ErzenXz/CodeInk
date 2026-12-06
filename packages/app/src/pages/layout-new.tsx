@@ -3,7 +3,9 @@ import { createStore } from "solid-js/store"
 import { createMediaQuery } from "@solid-primitives/media"
 import { useNavigate } from "@solidjs/router"
 import { Icon as IconV2 } from "@codeink/ui/v2/icon"
+import { IconButtonV2 } from "@codeink/ui/v2/icon-button-v2"
 import { MenuV2 } from "@codeink/ui/v2/menu-v2"
+import { TooltipV2 } from "@codeink/ui/v2/tooltip-v2"
 import { DebugBar } from "@/components/debug-bar"
 import { AgentInfoPopup } from "@/components/help-button"
 import { Titlebar, type TitlebarUpdate } from "@/components/titlebar"
@@ -19,6 +21,7 @@ import { useLayout } from "@/context/layout"
 import { usePlatform } from "@/context/platform"
 import { useSettings } from "@/context/settings"
 import { useLanguage } from "@/context/language"
+import { createDraftPromptSession, type PromptSession } from "@/context/prompt-state"
 import { useTabs } from "@/context/tabs"
 import { setV2Toast, ToastRegion } from "@/utils/toast"
 
@@ -109,6 +112,15 @@ export default function NewLayout(props: ParentProps) {
     void tabs.newDraft({ server: ServerConnection.key(conn), directory: global.ensureServerCtx(conn).sync.data.path.home })
   })
 
+  const activeBlankDraft = createMemo(() => {
+    const route = layout.route()
+    if (route.type !== "draft") return false
+    const tab = tabs.store.find((item) => item.type === "draft" && item.draftID === route.draftID)
+    if (!tab || tab.type !== "draft") return true
+    const prompt = tabs.state<PromptSession>(tab, "prompt", () => createDraftPromptSession(tab.draftID))
+    return !prompt.ready() || (!prompt.dirty() && prompt.context.items().length === 0)
+  })
+
   const update: TitlebarUpdate = {
     version: () => {
       const state = platform.updater?.state()
@@ -147,29 +159,54 @@ export default function NewLayout(props: ParentProps) {
       <div class="flex flex-1 min-h-0 min-w-0">
         <Show when={sidebar() && layout.sidebarV2.opened()}>
           <aside
-            class="flex w-72 shrink-0 min-h-0 flex-col bg-transparent px-2.5 pb-2.5 pt-1"
+            class="flex w-[260px] shrink-0 min-h-0 flex-col bg-transparent px-2 pb-2 pt-0.5"
             aria-label={language.t("home.sessions.search.sessions")}
           >
-            <div class="flex h-11 shrink-0 items-center px-2.5 text-[17px] font-semibold tracking-[-0.2px] text-v2-text-text-base">
-              {language.t("sidebar.brand")}
+            <div class="flex h-10 shrink-0 items-center justify-between pl-2.5 pr-1">
+              <span class="text-[15px] font-semibold tracking-[-0.2px] text-v2-text-text-base">
+                {language.t("sidebar.brand")}
+              </span>
+              <TooltipV2 placement="bottom" value={language.t("command.sidebar.toggle")}>
+                <IconButtonV2
+                  type="button"
+                  variant="ghost-muted"
+                  size="normal"
+                  class="shrink-0"
+                  icon={<IconV2 name="sidebar-right" />}
+                  onClick={layout.sidebarV2.toggle}
+                  aria-label={language.t("command.sidebar.toggle")}
+                  aria-expanded={true}
+                />
+              </TooltipV2>
             </div>
-            <button
-              type="button"
-              data-action="sidebar-new-session"
-              class="flex h-8 w-full shrink-0 items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] leading-5 font-[440] text-v2-text-text-base hover:bg-[var(--v2-glass-surface-hover)] transition-colors duration-150"
-              classList={{ "!bg-[var(--v2-glass-surface-pressed)]": layout.route().type === "draft" }}
-              onClick={() => command.trigger("tab.new")}
-            >
-              <IconV2 name="edit" size="normal" />
-              <span>{language.t("sidebar.sessions.newChat")}</span>
-            </button>
-            <nav class="mb-4 mt-0.5 flex flex-col gap-0.5" aria-label={language.t("sidebar.nav.projectsAndSessions")}>
+            <nav class="mb-3 mt-0.5 flex flex-col gap-0.5" aria-label={language.t("sidebar.nav.projectsAndSessions")}>
+              <button
+                type="button"
+                data-action="sidebar-new-session"
+                class="flex h-8 w-full shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] leading-5 font-[420] text-v2-text-text-base hover:bg-[var(--v2-glass-surface-hover)] transition-colors duration-150"
+                classList={{ "!bg-[var(--v2-glass-surface-pressed)]": activeBlankDraft() }}
+                onClick={() => command.trigger("tab.new")}
+              >
+                <IconV2 name="plus" size="normal" class="text-v2-icon-icon-muted" />
+                <span>{language.t("sidebar.sessions.newChat")}</span>
+              </button>
+              <button
+                type="button"
+                data-action="sidebar-search-toggle"
+                class="flex h-8 w-full shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] leading-5 font-[420] text-v2-text-text-base hover:bg-[var(--v2-glass-surface-hover)] transition-colors duration-150"
+                classList={{ "!bg-[var(--v2-glass-surface-pressed)]": state.sidebarSearchOpen }}
+                aria-pressed={state.sidebarSearchOpen}
+                onClick={() => setState({ sidebarSearchOpen: !state.sidebarSearchOpen, sidebarQuery: "" })}
+              >
+                <IconV2 name="magnifying-glass" size="normal" class="text-v2-icon-icon-muted" />
+                <span>Search</span>
+              </button>
               <For each={hubNav}>
                 {(item) => (
                   <button
                     type="button"
                     data-action={`sidebar-hub-${item.page}`}
-                    class="flex h-8 w-full shrink-0 items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] leading-5 font-[440] text-v2-text-text-base hover:bg-[var(--v2-glass-surface-hover)] transition-colors duration-150"
+                    class="flex h-8 w-full shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] leading-5 font-[420] text-v2-text-text-base hover:bg-[var(--v2-glass-surface-hover)] transition-colors duration-150"
                     classList={{
                       "!bg-[var(--v2-glass-surface-pressed)]": (() => {
                         const route = layout.route()
@@ -182,20 +219,20 @@ export default function NewLayout(props: ParentProps) {
                     })()}
                     onClick={() => navigate(`/${item.page}`)}
                   >
-                    <IconV2 name={item.icon} size="normal" />
+                    <IconV2 name={item.icon} size="normal" class="text-v2-icon-icon-muted" />
                     <span>{language.t(item.label)}</span>
                   </button>
                 )}
               </For>
             </nav>
-            <div class="mb-1 flex h-8 shrink-0 items-center gap-0.5" data-slot="session-sidebar-toolbar">
+            <div class="mb-1 flex h-7 shrink-0 items-center gap-0.5" data-slot="session-sidebar-toolbar">
               <Show
                 when={state.sidebarSearchOpen}
                 fallback={
                   <Show
                     when={mode() === "sidebar"}
                     fallback={
-                      <span class="flex h-8 min-w-0 flex-1 items-center px-2.5 text-12-medium text-v2-text-text-faint">
+                      <span class="flex h-7 min-w-0 flex-1 items-center px-2.5 text-[12px] font-medium text-v2-text-text-faint">
                         {language.t("sidebar.projects.label")}
                       </span>
                     }
@@ -210,14 +247,14 @@ export default function NewLayout(props: ParentProps) {
                         as="button"
                         type="button"
                         data-action="sidebar-view"
-                        class="flex h-8 min-w-0 flex-1 items-center gap-1 rounded-md px-2.5 text-left text-12-medium text-v2-text-text-faint hover:bg-[var(--v2-glass-surface-hover)] transition-colors duration-150"
+                        class="flex h-7 min-w-0 items-center gap-1 rounded-lg px-2.5 text-left text-[12px] font-medium text-v2-text-text-faint hover:text-v2-text-text-muted transition-colors duration-150"
                       >
                         <span class="truncate">
                           {settings.general.sidebarView() === "all"
                             ? language.t("home.sessions.search.sessions")
                             : language.t(sidebarViewLabels[settings.general.sidebarView()])}
                         </span>
-                        <IconV2 name="chevron-down" size="small" class="shrink-0" />
+                        <IconV2 name="chevron-down" size="small" class="size-3 shrink-0" />
                       </MenuV2.Trigger>
                       <MenuV2.Portal>
                         <MenuV2.Content>
@@ -242,6 +279,7 @@ export default function NewLayout(props: ParentProps) {
                         </MenuV2.Content>
                       </MenuV2.Portal>
                     </MenuV2>
+                    <div class="flex-1" />
                   </Show>
                 }
               >
@@ -249,7 +287,7 @@ export default function NewLayout(props: ParentProps) {
                   ref={(element) => queueMicrotask(() => element.focus())}
                   type="search"
                   data-action="sidebar-search-input"
-                  class="h-8 min-w-0 flex-1 rounded-md bg-[var(--v2-glass-surface-hover)] px-2.5 text-12-regular text-v2-text-text-base outline-none placeholder:text-v2-text-text-faint"
+                  class="h-7 min-w-0 flex-1 rounded-lg bg-[var(--v2-glass-surface-hover)] px-2.5 text-[12px] text-v2-text-text-base outline-none placeholder:text-v2-text-text-faint"
                   value={state.sidebarQuery}
                   placeholder={language.t("home.sessions.search.placeholder")}
                   aria-label={language.t("home.sessions.search.placeholder")}
@@ -263,22 +301,12 @@ export default function NewLayout(props: ParentProps) {
               <button
                 type="button"
                 data-action="sidebar-add-project"
-                class="flex size-7 shrink-0 items-center justify-center rounded-md text-v2-icon-icon-muted hover:bg-[var(--v2-glass-surface-hover)] hover:text-v2-icon-icon-base"
+                class="flex size-7 shrink-0 items-center justify-center rounded-lg text-v2-icon-icon-muted hover:bg-[var(--v2-glass-surface-hover)] hover:text-v2-icon-icon-base"
                 aria-label={language.t("sidebar.projects.add")}
                 title={language.t("sidebar.projects.add")}
                 onClick={addProject}
               >
                 <IconV2 name="plus" size="small" />
-              </button>
-              <button
-                type="button"
-                data-action="sidebar-search-toggle"
-                class="flex size-7 shrink-0 items-center justify-center rounded-md text-v2-icon-icon-muted hover:bg-[var(--v2-glass-surface-hover)] hover:text-v2-icon-icon-base"
-                aria-label={language.t("home.sessions.search.placeholder")}
-                aria-pressed={state.sidebarSearchOpen}
-                onClick={() => setState({ sidebarSearchOpen: !state.sidebarSearchOpen, sidebarQuery: "" })}
-              >
-                <IconV2 name="magnifying-glass" size="small" />
               </button>
               <Show when={mode() === "sidebar"}>
                 <SessionSidebarFilters controls={sidebarControls} />

@@ -50,27 +50,23 @@
 
   [data-slot="tool-status-active"] {
     opacity: 0;
-    filter: blur(calc(var(--tool-motion-blur, 2px) * 0.45));
     transform: translateY(0.03em);
   }
 
   [data-slot="tool-status-done"] {
     color: var(--text-strong);
     opacity: 1;
-    filter: blur(0);
     transform: translateY(0);
   }
 
   &[data-active="true"] {
     [data-slot="tool-status-active"] {
       opacity: 1;
-      filter: blur(0);
       transform: translateY(0);
     }
 
     [data-slot="tool-status-done"] {
       opacity: 0;
-      filter: blur(calc(var(--tool-motion-blur, 2px) * 0.45));
       transform: translateY(0.03em);
     }
   }

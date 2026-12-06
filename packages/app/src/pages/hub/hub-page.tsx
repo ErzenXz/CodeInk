@@ -20,11 +20,11 @@ export function HubPage(props: ParentProps<{ title: string; description: string;
   )
 }
 
-/** Rounded white card holding a list of rows, matching the settings lists. */
+/** Clean bordered card holding a list of rows, matching the sidebar surface. */
 export function HubCard(props: ParentProps<{ class?: string }>) {
   return (
     <div
-      class={`flex flex-col overflow-hidden rounded-xl bg-v2-background-bg-base shadow-[var(--v2-glass-shadow-raised)] ${props.class ?? ""}`}
+      class={`flex flex-col overflow-hidden rounded-lg border border-v2-border-border-muted bg-v2-background-bg-layer-01 ${props.class ?? ""}`}
     >
       {props.children}
     </div>
@@ -33,7 +33,7 @@ export function HubCard(props: ParentProps<{ class?: string }>) {
 
 export function HubEmpty(props: ParentProps) {
   return (
-    <div class="flex min-h-40 items-center justify-center rounded-xl border border-dashed border-v2-border-border-base px-6 text-center text-[13px] leading-5 text-v2-text-text-muted">
+    <div class="flex min-h-40 items-center justify-center rounded-lg border border-dashed border-v2-border-border-base bg-v2-background-bg-layer-01/50 px-6 text-center text-[13px] leading-5 text-v2-text-text-muted">
       {props.children}
     </div>
   )

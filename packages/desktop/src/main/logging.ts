@@ -42,7 +42,7 @@ export function initCrashReporter() {
 }
 
 export async function startNetLog() {
-  if (netLog.currentlyLogging) return
+  if (!app.isPackaged || netLog.currentlyLogging) return
   netLogPath = join(run, "network.netlog")
   await netLog.startLogging(netLogPath, { captureMode: "default", maxFileSize: NET_LOG_SIZE })
   write("network", "net log started", { path: netLogPath })

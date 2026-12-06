@@ -20,7 +20,6 @@ import { ModelCatalog } from "./model-catalog"
 import { savedTool, toolInfo } from "./adapters/tool-info"
 import { attachmentPath, stageAttachment } from "./attachments"
 import { handoffContext } from "./handoff"
-import { GatewayKeyStore, gatewayEndpoints, type GatewayProvider } from "./gateway-keys"
 import { readAgentWeeklyLimit } from "./agent-extensions"
 import { weeklyDelta } from "./weekly-delta"
 import { sessionSummary } from "./session-summary"
@@ -238,8 +237,6 @@ export async function startBridge(
 ) {
   const store = new WorkspaceStore(join(directory, "agents.json"))
   await store.load()
-  const gatewayKeys = new GatewayKeyStore(join(directory, "gateway-keys.json"))
-  await gatewayKeys.load()
   const attachmentOwners = new Map<string, Attachment>(
     store.state.sessions
       .flatMap((session) => sessionSummary(session).attachments)
@@ -307,7 +304,13 @@ export async function startBridge(
       if (before !== serialized) emit(session.directory, type, properties)
     }
     const info = legacySession(session)
-    changed("session", info, "session.updated", { info })
+    // While streaming, avoid broadcasting session.updated 30x/sec just because updatedAt ticked;
+    // sidebar/titlebar/library only need session.updated on title/model/cost/status changes or every 2.5s.
+    const sessionSigPayload =
+      session.status === "running"
+        ? { ...info, time: { ...info.time, updated: Math.floor(info.time.updated / 2500) } }
+        : info
+    changed("session", sessionSigPayload, "session.updated", { info })
     if (
       session.status === "running" ||
       (last &&
@@ -334,7 +337,16 @@ export async function startBridge(
     if (previousStatus !== signature(status)) sessionStatusListeners.forEach((listener) => listener())
     if (status.type === "idle" && previousStatus !== signature(status))
       emit(session.directory, "session.idle", { sessionID: session.id })
+    snapshots.delete(session.id)
     snapshots.set(session.id, next)
+    if (snapshots.size > 12) {
+      const running = new Set(store.state.sessions.filter((s) => s.status === "running").map((s) => s.id))
+      for (const id of snapshots.keys()) {
+        if (snapshots.size <= 12) break
+        if (id === session.id || running.has(id)) continue
+        snapshots.delete(id)
+      }
+    }
     projected.set(session, {
       length: session.messages.length,
       userIndex,
@@ -386,14 +398,8 @@ export async function startBridge(
     }
   }
   // The catalog is created below; the callback only runs once a session needs model features.
-  const sessions = new Sessions(
-    store,
-    env,
-    publish,
-    (agentID) => catalog.features(agentID),
-    (provider) => gatewayKeys.get(provider),
-  )
-  const listAgents = () => detectAgents(store.state.agents, env, Object.values(gatewayKeys.status()).some(Boolean))
+  const sessions = new Sessions(store, env, publish, (agentID) => catalog.features(agentID))
+  const listAgents = () => detectAgents(store.state.agents, env)
   const saveAgent = async (input: Agent) => {
     const agent = agentSchema.parse(input)
     if (sessions.isAgentBusy(agent.id)) throw new Error(t("pending"))
@@ -415,26 +421,10 @@ export async function startBridge(
       catalogTimer = setTimeout(() => {
         catalogTimer = undefined
         emit("global", "integration.connection.updated", {})
-      }, 80)
+      }, 250)
     },
-    (provider) => gatewayKeys.get(provider),
+    join(directory, "model-catalog-cache.json"),
   )
-  const setGatewayKey = async (provider: GatewayProvider, key: string) => {
-    if (sessions.isAgentBusy("codeink")) throw new Error(t("pending"))
-    if (key.trim()) {
-      const response = await fetch(`${gatewayEndpoints[provider]}/${provider === "openrouter" ? "key" : "models"}`, {
-        headers: { Authorization: `Bearer ${key.trim()}` },
-        signal: AbortSignal.timeout(10_000),
-      })
-      await response.body?.cancel()
-      if (!response.ok) throw new Error(t("gatewayKeyRejected"))
-    }
-    const status = await gatewayKeys.set(provider, key)
-    sessions.resetAgent("codeink")
-    catalog.invalidate("codeink")
-    emit("global", "integration.connection.updated", {})
-    return status
-  }
   const providers = async (cwd: string) => catalog.list(await listAgents(), cwd)
   const agentRules = async (): Promise<AgentRulesReport[]> =>
     (await listAgents()).flatMap((agent) => {
@@ -1000,16 +990,18 @@ export async function startBridge(
     },
     listAgents,
     saveAgent,
+    refreshAgent(agentID?: string) {
+      catalog.invalidate(agentID)
+      emit("global", "integration.connection.updated", {})
+    },
     agentRules,
     setAgentRules,
-    gatewayStatus: () => gatewayKeys.status(),
     handoffPrompt: (sessionID: string) => {
       const session = sessions.get(sessionID)
       if (!session.handoff) return undefined
       const request = session.messages.find((message) => message.role === "user")?.text ?? ""
       return `${session.handoff.context}\n\nCurrent request:\n${request}`
     },
-    setGatewayKey,
     store,
     sessions,
     server,

@@ -47,9 +47,7 @@ export type ElectronAPI = {
   killSidecar: () => Promise<void>
   listInstalledAgents: () => Promise<import("../shared/types").AgentStatus[]>
   saveInstalledAgent: (agent: import("../shared/types").Agent) => Promise<import("../shared/types").AgentStatus[]>
-  gatewayStatus: () => Promise<{ vercel: boolean; openrouter: boolean }>
   handoffPrompt: (sessionID: string) => Promise<string | undefined>
-  setGatewayKey: (provider: "vercel" | "openrouter", key: string) => Promise<{ vercel: boolean; openrouter: boolean }>
   listAgentExtensions: (refresh?: boolean) => Promise<import("../shared/types").AgentExtensionReport[]>
   setAgentExtensionEnabled: (input: {
     agentID: string
@@ -57,6 +55,13 @@ export type ElectronAPI = {
     id: string
     path?: string
     enabled: boolean
+  }) => Promise<void>
+  removeAgentExtension: (input: {
+    agentID: string
+    kind: import("../shared/types").AgentExtension["kind"]
+    id: string
+    path?: string
+    source?: string
   }) => Promise<void>
   listAgentRules: () => Promise<import("../shared/types").AgentRulesReport[]>
   setAgentRules: (
@@ -69,6 +74,16 @@ export type ElectronAPI = {
   onUsageMonitoringChange: (callback: (enabled: boolean) => void) => () => void
   readAgentInstructions: () => Promise<import("../shared/types").AgentInstructions[]>
   writeAgentInstructions: (agentID: string, content: string) => Promise<void>
+  checkAgentUpdates: (force?: boolean) => Promise<import("../shared/types").AgentUpdateInfo[]>
+  updateCodingAgent: (agentID: string) => Promise<import("../shared/types").AgentUpdateInfo>
+  installUserSkill: (input: { agentID: string; name: string; description: string; instructions: string }) => Promise<string>
+  addUserMcpServer: (input: { name: string; command?: string; args?: string[]; url?: string }) => Promise<void>
+  createGitCheckpoint: (directory: string, label?: string) => Promise<import("../shared/types").GitCheckpoint | null>
+  listGitCheckpoints: (directory: string) => Promise<import("../shared/types").GitCheckpoint[]>
+  restoreGitCheckpoint: (directory: string, id: string) => Promise<import("../shared/types").GitCheckpoint[]>
+  readGitDiff: (directory: string, staged?: boolean) => Promise<{ diff: string; status: string; truncated: boolean }>
+  quickGitCommit: (directory: string, message: string) => Promise<{ hash: string; summary: string }>
+  verifyProject: (directory: string) => Promise<import("../shared/types").ProjectVerifyResult>
   awaitInitialization: () => Promise<ServerReadyData>
   wslServers: WslServersAPI
   updater: UpdaterAPI
@@ -77,6 +92,7 @@ export type ElectronAPI = {
   setDefaultServerUrl: (url: string | null) => Promise<void>
   isFirstLaunchOnboardingPending: () => Promise<boolean>
   finishFirstLaunchOnboarding: (createDefaultProject: boolean) => Promise<string | null>
+  ensureDefaultProject: () => Promise<string>
   isOldLayoutEligible: () => Promise<boolean>
   getDisplayBackend: () => Promise<LinuxDisplayBackend | null>
   setDisplayBackend: (backend: LinuxDisplayBackend | null) => Promise<void>
@@ -137,4 +153,6 @@ export type ElectronAPI = {
   setForceFocus: (enabled: boolean) => Promise<void>
   recordFatalRendererError: (error: FatalRendererError) => Promise<void>
   setNativeTranslations: (bundle: DesktopNativeBundle) => Promise<void>
+  getSystemAccentColor: () => Promise<string | null>
+  onSystemAccentColorChange: (cb: (color: string | null) => void) => () => void
 }

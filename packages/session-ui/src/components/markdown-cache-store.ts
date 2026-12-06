@@ -1,7 +1,7 @@
 export type MarkdownCacheEntry = { raw: string; hash: string; html: string }
 
-const maxEntries = 200
-const maxBytes = 8 * 1024 * 1024
+const maxEntries = 80
+const maxBytes = 3 * 1024 * 1024
 const cache = new Map<string, MarkdownCacheEntry>()
 const size = (key: string, value: MarkdownCacheEntry) =>
   (key.length + value.raw.length + value.html.length + value.hash.length) * 2

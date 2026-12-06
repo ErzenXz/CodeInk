@@ -42,9 +42,11 @@ import type { PromptSession } from "@/context/prompt"
 import "./titlebar.css"
 import { newTabTooltipKeybind } from "./command-tooltip-keybind"
 import { normalizeSessionInfo } from "@/utils/session"
+import { decode64 } from "@/utils/base64"
+import { DevToolbar } from "./dev-toolbar"
 
 const legacyTitlebarHeight = 40
-const v2TitlebarHeight = 36
+const v2TitlebarHeight = 40
 const minTitlebarZoom = 0.25
 const windowsControlsBaseWidth = 138 // 3 native Windows caption buttons at 46px each.
 const macTrafficLightsBaseWidth = 84
@@ -120,6 +122,13 @@ export function Titlebar(props: { update?: TitlebarUpdate; debugTools?: { visibl
     if (params.id) return false
     const parts = location.pathname.replace(/\/+$/, "").split("/")
     return parts.at(-1) === "session"
+  })
+  const activeDirectory = createMemo(() => {
+    if (params.dir) {
+      const decoded = decode64(params.dir)
+      if (decoded) return decoded
+    }
+    return layout.projects.list()[0]?.worktree
   })
 
   createEffect(() => {
@@ -362,19 +371,6 @@ export function Titlebar(props: { update?: TitlebarUpdate; debugTools?: { visibl
 
               tabs.newDraft({ server: fallback.server, directory: fallback.project.worktree }, "")
             }
-            const toggleHome = () => tabs.toggleHome({ home: layout.route().type === "home", current: currentTab() })
-
-            command.register("titlebar-home", () => [
-              {
-                id: "home.toggle",
-                title: language.t("home.title"),
-                category: language.t("command.category.view"),
-                keybind: "mod+b",
-                hidden: true,
-                onSelect: toggleHome,
-              },
-            ])
-
             command.register("tabs", () => {
               const current = currentTab()
 
@@ -484,7 +480,7 @@ export function Titlebar(props: { update?: TitlebarUpdate; debugTools?: { visibl
               <div
                 class="h-full flex-1 overflow-hidden flex flex-row items-center gap-1.5 px-2 md:pr-3"
                 classList={{
-                  "pt-2": !bottom(),
+                  "pt-2 pb-1.5": !bottom(),
                   "pb-2": bottom(),
                   "md:pl-2": macTrafficLights(),
                   "md:pl-4": !macTrafficLights(),
@@ -494,7 +490,7 @@ export function Titlebar(props: { update?: TitlebarUpdate; debugTools?: { visibl
                 <Show when={windows() || linux()}>
                   <WindowsAppMenu command={command} platform={platform} variant="v2" />
                 </Show>
-                <Show when={wide() && settings.general.sessionTabPosition() !== "top"}>
+                <Show when={wide() && settings.general.sessionTabPosition() !== "top" && !layout.sidebarV2.opened()}>
                   <TooltipV2 placement="bottom" value={language.t("command.sidebar.toggle")}>
                     <IconButtonV2
                       type="button"
@@ -502,35 +498,12 @@ export function Titlebar(props: { update?: TitlebarUpdate; debugTools?: { visibl
                       size="large"
                       class="!w-9 shrink-0"
                       icon={<IconV2 name="sidebar-right" />}
-                      state={layout.sidebarV2.opened() ? "pressed" : undefined}
                       onClick={layout.sidebarV2.toggle}
                       aria-label={language.t("command.sidebar.toggle")}
-                      aria-expanded={layout.sidebarV2.opened()}
+                      aria-expanded={false}
                     />
                   </TooltipV2>
                 </Show>
-                <TooltipV2
-                  placement="bottom"
-                  value={
-                    <>
-                      {language.t("home.title")}
-                      <KeybindV2 keys={command.keybindParts("home.toggle")} variant="neutral" />
-                    </>
-                  }
-                  class="shrink-0"
-                >
-                  <IconButtonV2
-                    type="button"
-                    variant="ghost-muted"
-                    size="large"
-                    class="!w-9 shrink-0"
-                    icon={<IconV2 name="grid-plus" />}
-                    state={layout.route().type === "home" ? "pressed" : undefined}
-                    onClick={toggleHome}
-                    aria-label={language.t("home.title")}
-                    aria-pressed={layout.route().type === "home"}
-                  />
-                </TooltipV2>
 
                 <Show when={!sidebarTabs()}>{tabStrip(false)}</Show>
                 <TooltipV2
@@ -568,7 +541,7 @@ export function Titlebar(props: { update?: TitlebarUpdate; debugTools?: { visibl
                     />
                   </TooltipV2>
                 </Show>
-                <TitlebarV2Right state={v2RightState()} />
+                <TitlebarV2Right state={v2RightState()} directory={activeDirectory} />
               </div>
             )
           }}
@@ -756,9 +729,10 @@ type TitlebarV2RightState = {
   update: TitlebarUpdatePillState
 }
 
-function TitlebarV2Right(props: { state: TitlebarV2RightState }) {
+function TitlebarV2Right(props: { state: TitlebarV2RightState; directory: () => string | undefined }) {
   return (
     <div class="relative z-20 flex shrink-0 items-center justify-end gap-0 overflow-visible">
+      <DevToolbar directory={props.directory} />
       <Show when={props.state.update.visible}>
         <TitlebarUpdateIconButton state={props.state.update} />
       </Show>
@@ -790,7 +764,7 @@ function TitlebarUpdateIconButton(props: { state: TitlebarUpdatePillState }) {
 }
 
 const channelBadge =
-  "flex h-6 items-center gap-1.5 rounded-md bg-[var(--v2-glass-surface-hover)] px-2 text-[11px] font-[530] text-v2-text-text-muted transition-colors duration-150"
+  "flex h-6 items-center px-1 text-[10.5px] font-medium uppercase tracking-[0.08em] text-v2-text-text-faint transition-colors duration-150"
 
 function ChannelIndicator(props: { debugTools?: { visible: boolean; toggle: () => void } }) {
   const language = useLanguage()
@@ -800,21 +774,15 @@ function ChannelIndicator(props: { debugTools?: { visible: boolean; toggle: () =
     return (
       <button
         type="button"
-        class={`${channelBadge} cursor-pointer hover:bg-[var(--v2-glass-surface-pressed)] hover:text-v2-text-text-base`}
+        class={`${channelBadge} cursor-pointer hover:text-v2-text-text-muted`}
         onClick={props.debugTools.toggle}
         aria-label="Toggle debug tools"
         aria-pressed={props.debugTools.visible}
       >
-        <span class="size-1.5 rounded-full bg-v2-state-fg-warning" />
         {language.t("codeink.channel.earlyAccess")}
       </button>
     )
   }
 
-  return (
-    <div class={channelBadge}>
-      <span class="size-1.5 rounded-full bg-v2-state-fg-warning" />
-      {language.t("codeink.channel.earlyAccess")}
-    </div>
-  )
+  return <div class={channelBadge}>{language.t("codeink.channel.earlyAccess")}</div>
 }

@@ -24,7 +24,7 @@
     --v2-background-bg-inverse: var(--v2-grey-1100);
     --v2-background-bg-contrast: var(--v2-grey-1000);
     --v2-background-bg-button-neutral: var(--v2-grey-50);
-    --v2-background-bg-accent: var(--v2-blue-600);
+    --v2-background-bg-accent: var(--system-accent, AccentColor);
 
     /* ── Text ── */
     --v2-text-text-base: var(--v2-grey-1100);
@@ -32,17 +32,17 @@
     --v2-text-text-faint: var(--v2-grey-600);
     --v2-text-text-inverse: var(--v2-grey-50);
     --v2-text-text-contrast: var(--v2-grey-50);
-    --v2-text-text-accent: var(--v2-blue-600);
-    --v2-text-text-accent-hover: var(--v2-blue-700);
-    --v2-text-text-code-accent: var(--v2-blue-900);
+    --v2-text-text-accent: var(--system-accent, AccentColor);
+    --v2-text-text-accent-hover: color-mix(in srgb, var(--system-accent, AccentColor) 82%, black);
+    --v2-text-text-code-accent: color-mix(in srgb, var(--system-accent, AccentColor) 88%, black);
 
     /* ── Icon ── */
     --v2-icon-icon-base: var(--v2-grey-800);
     --v2-icon-icon-muted: var(--v2-grey-600);
     --v2-icon-icon-inverse: var(--v2-grey-50);
     --v2-icon-icon-contrast: var(--v2-grey-100);
-    --v2-icon-icon-accent: var(--v2-blue-600);
-    --v2-icon-icon-accent-hover: var(--v2-blue-700);
+    --v2-icon-icon-accent: var(--system-accent, AccentColor);
+    --v2-icon-icon-accent-hover: color-mix(in srgb, var(--system-accent, AccentColor) 82%, black);
 
     /* ── Border ── */
     --v2-border-border-muted: var(--v2-alpha-dark-8);
@@ -141,12 +141,9 @@
     /* Surfaces are near-opaque, so blurring what sits behind them only costs frame time. */
     --v2-glass-filter: none;
     --v2-glass-filter-subtle: none;
-    /* Menus float a touch brighter than the page in light mode and lift off it in dark mode. */
-    --v2-glass-surface: light-dark(
-      color-mix(in srgb, var(--v2-background-bg-base) 97%, transparent),
-      color-mix(in srgb, var(--v2-background-bg-layer-01) 97%, transparent)
-    );
-    --v2-glass-surface-strong: color-mix(in srgb, var(--v2-background-bg-base) 98%, transparent);
+    /* Solid elevated surfaces so menus, selects, and popovers never bleed underlying text. */
+    --v2-glass-surface: light-dark(var(--v2-background-bg-base), var(--v2-background-bg-layer-01));
+    --v2-glass-surface-strong: light-dark(var(--v2-background-bg-base), var(--v2-background-bg-layer-01));
     --v2-glass-surface-subtle: color-mix(in srgb, var(--v2-background-bg-base) 58%, transparent);
     --v2-glass-surface-hover: light-dark(rgba(0, 0, 0, 0.04), rgba(255, 255, 255, 0.06));
     --v2-glass-surface-selected: color-mix(in srgb, var(--v2-background-bg-accent) 11%, transparent);
@@ -190,7 +187,7 @@
       --v2-background-bg-inverse: var(--v2-grey-100);
       --v2-background-bg-contrast: var(--v2-grey-700);
       --v2-background-bg-button-neutral: var(--v2-alpha-light-6);
-      --v2-background-bg-accent: var(--v2-blue-600);
+      --v2-background-bg-accent: var(--system-accent, AccentColor);
 
       --v2-text-text-base: var(--v2-grey-200);
       --v2-text-text-muted: var(--v2-grey-500);
@@ -303,23 +300,23 @@
     --v2-background-bg-inverse: var(--v2-grey-1100);
     --v2-background-bg-contrast: var(--v2-grey-1000);
     --v2-background-bg-button-neutral: var(--v2-grey-50);
-    --v2-background-bg-accent: var(--v2-blue-600);
+    --v2-background-bg-accent: var(--system-accent, AccentColor);
 
     --v2-text-text-base: var(--v2-grey-1100);
     --v2-text-text-muted: var(--v2-grey-700);
     --v2-text-text-faint: var(--v2-grey-600);
     --v2-text-text-inverse: var(--v2-grey-50);
     --v2-text-text-contrast: var(--v2-grey-50);
-    --v2-text-text-accent: var(--v2-blue-600);
-    --v2-text-text-accent-hover: var(--v2-blue-700);
-    --v2-text-text-code-accent: var(--v2-blue-900);
+    --v2-text-text-accent: var(--system-accent, AccentColor);
+    --v2-text-text-accent-hover: color-mix(in srgb, var(--system-accent, AccentColor) 82%, black);
+    --v2-text-text-code-accent: color-mix(in srgb, var(--system-accent, AccentColor) 88%, black);
 
     --v2-icon-icon-base: var(--v2-grey-800);
     --v2-icon-icon-muted: var(--v2-grey-600);
     --v2-icon-icon-inverse: var(--v2-grey-50);
     --v2-icon-icon-contrast: var(--v2-grey-100);
-    --v2-icon-icon-accent: var(--v2-blue-600);
-    --v2-icon-icon-accent-hover: var(--v2-blue-700);
+    --v2-icon-icon-accent: var(--system-accent, AccentColor);
+    --v2-icon-icon-accent-hover: color-mix(in srgb, var(--system-accent, AccentColor) 82%, black);
 
     --v2-border-border-muted: var(--v2-alpha-dark-8);
     --v2-border-border-base: var(--v2-alpha-dark-10);
@@ -417,23 +414,23 @@
     --v2-background-bg-inverse: var(--v2-grey-50);
     --v2-background-bg-contrast: var(--v2-grey-700);
     --v2-background-bg-button-neutral: var(--v2-alpha-light-6);
-    --v2-background-bg-accent: var(--v2-blue-600);
+    --v2-background-bg-accent: var(--system-accent, AccentColor);
 
     --v2-text-text-base: var(--v2-grey-100);
     --v2-text-text-muted: var(--v2-grey-500);
     --v2-text-text-faint: var(--v2-grey-600);
     --v2-text-text-inverse: var(--v2-grey-1100);
     --v2-text-text-contrast: var(--v2-grey-50);
-    --v2-text-text-accent: var(--v2-blue-400);
-    --v2-text-text-accent-hover: var(--v2-blue-300);
-    --v2-text-text-code-accent: var(--v2-blue-400);
+    --v2-text-text-accent: color-mix(in srgb, var(--system-accent, AccentColor) 84%, white);
+    --v2-text-text-accent-hover: color-mix(in srgb, var(--system-accent, AccentColor) 70%, white);
+    --v2-text-text-code-accent: color-mix(in srgb, var(--system-accent, AccentColor) 84%, white);
 
     --v2-icon-icon-base: var(--v2-grey-400);
     --v2-icon-icon-muted: var(--v2-grey-600);
     --v2-icon-icon-inverse: var(--v2-grey-1100);
     --v2-icon-icon-contrast: var(--v2-grey-100);
-    --v2-icon-icon-accent: var(--v2-blue-400);
-    --v2-icon-icon-accent-hover: var(--v2-blue-300);
+    --v2-icon-icon-accent: color-mix(in srgb, var(--system-accent, AccentColor) 84%, white);
+    --v2-icon-icon-accent-hover: color-mix(in srgb, var(--system-accent, AccentColor) 70%, white);
 
     --v2-border-border-muted: var(--v2-alpha-light-8);
     --v2-border-border-base: var(--v2-alpha-light-10);

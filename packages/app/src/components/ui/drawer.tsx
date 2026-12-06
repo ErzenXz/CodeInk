@@ -27,14 +27,13 @@ const DrawerOverlay = <T extends ValidComponent = "div">(props: DynamicProps<T, 
     const open = drawerContext.openPercentage()
     return {
       opacity: open,
-      "backdrop-filter": `blur(${4 * open}px)`,
     }
   }
   return (
     <DrawerPrimitive.Overlay
       class={props.class}
       classList={{
-        "fixed inset-0 z-[100] bg-v2-overlay-simple-overlay-scrim opacity-0 backdrop-blur-none transition-[opacity,backdrop-filter] duration-300 data-[opening]:opacity-100 data-[opening]:backdrop-blur-[4px] data-[closing]:opacity-0 data-[closing]:backdrop-blur-none": true,
+        "fixed inset-0 z-[100] bg-v2-overlay-simple-overlay-scrim opacity-0 transition-opacity duration-300 data-[opening]:opacity-100 data-[closing]:opacity-0": true,
       }}
       style={overlayStyle()}
       {...rest}

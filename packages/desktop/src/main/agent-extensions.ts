@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process"
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { homedir, userInfo } from "node:os"
-import { dirname, join } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { promisify } from "node:util"
 import type {
   AgentExtension,
@@ -19,28 +19,14 @@ import { sessionSummary } from "./session-summary"
 
 const run = promisify(execFile)
 
-// Reading extensions or plan limits spawns agent CLIs (1-2s), so keep results and refresh them in the background.
-const cache = new Map<string, { at: number; value: Promise<unknown>; refresh?: Promise<unknown> }>()
-function cached<T>(key: string, fresh: number, load: () => Promise<T>): Promise<T> {
-  const hit = cache.get(key)
-  if (!hit) {
-    const value = load()
-    cache.set(key, { at: Date.now(), value })
-    value.catch(() => cache.get(key)?.value === value && cache.delete(key))
-    return value
-  }
-  // A stale entry keeps serving its last result while one shared refresh runs.
-  if (Date.now() - hit.at >= fresh && !hit.refresh) {
-    const next = load()
-    hit.refresh = next
-    next.then(
-      () => cache.set(key, { at: Date.now(), value: next }),
-      () => (hit.refresh = undefined),
-    )
-  }
-  return hit.value as Promise<T>
-}
-const agentsKey = (agents: AgentStatus[]) => agents.map((agent) => `${agent.id}=${agent.executable ?? ""}`).join(",")
+// Reading extensions or plan limits spawns agent CLIs (1-2s), so keep per-agent results
+// in memory and on disk, serving stale data immediately while refreshing in the background.
+const extensionCache = new Map<
+  string,
+  { at: number; value: AgentExtensionReport; refresh?: Promise<AgentExtensionReport> }
+>()
+const EXTENSION_TTL_MS = 5 * 60_000
+let diskCacheLoaded = false
 const usageCache = new Map<
   string,
   { at: number; value: Pick<AgentUsageReport, "plan" | "windows" | "source" | "fetchedAt" | "error">; refresh?: Promise<void> }
@@ -49,34 +35,100 @@ const usageCache = new Map<
 // Agents whose skills, plugins, and MCP servers CodeInk can read through an official API or CLI.
 const managed = new Set(["codex", "claude"])
 
-export async function listAgentExtensions(agents: AgentStatus[], env: NodeJS.ProcessEnv, refresh = false) {
-  if (refresh) cache.delete(`extensions:${agentsKey(agents)}`)
-  return cached(`extensions:${agentsKey(agents)}`, 5 * 60_000, () => loadAgentExtensions(agents, env))
+const agentCacheKey = (agent: AgentStatus) => `${agent.id}=${agent.executable ?? ""}`
+
+async function hydrateDiskCache(cacheFile: string | undefined) {
+  if (diskCacheLoaded || !cacheFile) return
+  diskCacheLoaded = true
+  const raw = await readFile(cacheFile, "utf8").catch(() => "")
+  if (!raw) return
+  const parsed = object(
+    (() => {
+      try {
+        return JSON.parse(raw) as unknown
+      } catch {
+        return {}
+      }
+    })(),
+  )
+  for (const [key, entry] of Object.entries(parsed)) {
+    if (extensionCache.has(key)) continue
+    const record = object(entry)
+    const report = record.value as AgentExtensionReport | undefined
+    if (!report || typeof report.agentID !== "string" || !Array.isArray(report.extensions)) continue
+    // Mark disk-hydrated entries as stale (at: 0) so the first read returns instantly and triggers a background refresh.
+    extensionCache.set(key, { at: 0, value: report })
+  }
 }
 
-async function loadAgentExtensions(agents: AgentStatus[], env: NodeJS.ProcessEnv) {
-  return Promise.all(
-    agents
-      .filter((agent) => managed.has(agent.protocol) && agent.executable)
-      .map(async (agent): Promise<AgentExtensionReport> => {
-        const extensions = await (
-          agent.protocol === "codex" ? codexExtensions(agent, env) : claudeExtensions(agent, env)
-        )
-          .then((extensions) => ({ extensions }))
-          .catch((error: unknown) => ({ extensions: [], error: message(error) }))
-        return { agentID: agent.id, name: agent.name, ...extensions }
-      }),
+async function persistDiskCache(cacheFile: string | undefined) {
+  if (!cacheFile) return
+  const snapshot: Record<string, { at: number; value: AgentExtensionReport }> = {}
+  for (const [key, entry] of extensionCache.entries()) {
+    if (!entry.value.error) snapshot[key] = { at: entry.at, value: entry.value }
+  }
+  await mkdir(dirname(cacheFile), { recursive: true }).catch(() => undefined)
+  await writeFile(cacheFile, JSON.stringify(snapshot), "utf8").catch(() => undefined)
+}
+
+export async function listAgentExtensions(
+  agents: AgentStatus[],
+  env: NodeJS.ProcessEnv,
+  refresh = false,
+  cacheFile?: string,
+) {
+  await hydrateDiskCache(cacheFile)
+  const eligible = agents.filter((agent) => managed.has(agent.protocol) && agent.executable)
+  return Promise.all(eligible.map((agent) => cachedAgentExtensions(agent, env, refresh, cacheFile)))
+}
+
+async function cachedAgentExtensions(
+  agent: AgentStatus,
+  env: NodeJS.ProcessEnv,
+  force: boolean,
+  cacheFile?: string,
+): Promise<AgentExtensionReport> {
+  const key = agentCacheKey(agent)
+  const hit = extensionCache.get(key)
+  if (hit && !force && Date.now() - hit.at < EXTENSION_TTL_MS) return hit.value
+  if (hit?.refresh) {
+    if (force) return hit.refresh
+    return hit.value
+  }
+  const load = fetchAgentExtensions(agent, env).then((report) => {
+    const next = report.error && hit ? { ...hit.value, error: report.error } : report
+    extensionCache.set(key, { at: Date.now(), value: next })
+    void persistDiskCache(cacheFile)
+    return next
+  })
+  if (hit) {
+    hit.refresh = load
+    load.finally(() => {
+      const current = extensionCache.get(key)
+      if (current?.refresh === load) current.refresh = undefined
+    })
+    return force ? load : hit.value
+  }
+  return load
+}
+
+async function fetchAgentExtensions(agent: AgentStatus, env: NodeJS.ProcessEnv): Promise<AgentExtensionReport> {
+  const extensions = await (
+    agent.protocol === "codex" ? codexExtensions(agent, env) : claudeExtensions(agent, env)
   )
+    .then((extensions) => ({ extensions }))
+    .catch((error: unknown) => ({ extensions: [], error: message(error) }))
+  return { agentID: agent.id, name: agent.name, ...extensions }
 }
 
 export async function setAgentExtensionEnabled(
   agents: AgentStatus[],
   env: NodeJS.ProcessEnv,
   input: { agentID: string; kind: AgentExtension["kind"]; id: string; path?: string; enabled: boolean },
+  cacheFile?: string,
 ) {
   const agent = agents.find((item) => item.id === input.agentID)
   if (!agent?.executable) throw new Error(t("missingAgent"))
-  for (const key of cache.keys()) if (key.startsWith("extensions:")) cache.delete(key)
   if (agent.protocol === "codex" && input.kind === "skill") {
     await withCodex(agent, env, (rpc) =>
       rpc("skills/config/write", {
@@ -84,16 +136,187 @@ export async function setAgentExtensionEnabled(
         ...(input.path ? { path: input.path } : { name: input.id }),
       }),
     )
+    patchCachedExtension(agent, input, cacheFile)
     return
   }
   if (agent.protocol === "claude" && input.kind === "plugin") {
     await run(agent.executable, [...agent.args, "plugin", input.enabled ? "enable" : "disable", input.id], {
       env,
-      timeout: 30_000,
+      timeout: 15_000,
     })
+    patchCachedExtension(agent, input, cacheFile)
     return
   }
   throw new Error(t("unsupportedFeature"))
+}
+
+function patchCachedExtension(
+  agent: AgentStatus,
+  input: { kind: AgentExtension["kind"]; id: string; enabled: boolean },
+  cacheFile?: string,
+) {
+  const key = agentCacheKey(agent)
+  const hit = extensionCache.get(key)
+  if (!hit) return
+  // Patch the toggled item in-place and mark stale so only this agent refreshes in the background.
+  const updated: AgentExtensionReport = {
+    ...hit.value,
+    extensions: hit.value.extensions.map((ext) =>
+      ext.id === input.id && ext.kind === input.kind ? { ...ext, enabled: input.enabled } : ext,
+    ),
+  }
+  extensionCache.set(key, { at: 0, value: updated })
+  void persistDiskCache(cacheFile)
+}
+
+function userSkillRoots(env: NodeJS.ProcessEnv) {
+  const home = homedir()
+  return [
+    resolve(join(claudeHome(env), "skills")),
+    resolve(join(env.CODEX_HOME || join(home, ".codex"), "skills")),
+    resolve(join(home, ".agents", "skills")),
+  ]
+}
+
+// Only allow deleting a user-owned skill folder that is a direct child of a known user skills root.
+function removableUserSkillDir(skillPath: string | undefined, env: NodeJS.ProcessEnv) {
+  if (!skillPath) return undefined
+  const resolved = resolve(skillPath)
+  if (basename(resolved) !== "SKILL.md") return undefined
+  const skillDir = dirname(resolved)
+  const parent = dirname(skillDir)
+  if (!userSkillRoots(env).includes(parent)) return undefined
+  return skillDir
+}
+
+async function moveToTrashOrRemove(target: string) {
+  try {
+    const electron = await import("electron")
+    if (electron.shell?.trashItem) {
+      await electron.shell.trashItem(target)
+      return
+    }
+  } catch {
+    // Fallback for non-Electron environments (e.g. unit tests).
+  }
+  await rm(target, { recursive: true, force: false })
+}
+
+export async function removeAgentExtension(
+  agents: AgentStatus[],
+  env: NodeJS.ProcessEnv,
+  input: { agentID: string; kind: AgentExtension["kind"]; id: string; path?: string; source?: string },
+  cacheFile?: string,
+) {
+  const agent = agents.find((item) => item.id === input.agentID)
+  if (!agent?.executable) throw new Error(t("missingAgent"))
+
+  if (input.kind === "plugin" && agent.protocol === "claude") {
+    await run(agent.executable, [...agent.args, "plugin", "uninstall", input.id], {
+      env,
+      timeout: 15_000,
+    })
+    evictCachedExtension(agent, input, cacheFile)
+    return
+  }
+
+  if (input.kind === "skill" && input.source === "user") {
+    const skillDir = removableUserSkillDir(input.path, env)
+    if (!skillDir) throw new Error(t("unsupportedFeature"))
+    await moveToTrashOrRemove(skillDir)
+    evictCachedExtension(agent, input, cacheFile)
+    return
+  }
+
+  if (input.kind === "mcp" && agent.protocol === "claude" && input.source === "user" && input.id.startsWith("mcp:user:")) {
+    const serverName = input.id.slice("mcp:user:".length)
+    if (!serverName) throw new Error(t("unsupportedFeature"))
+    const configPath = claudeConfigFile(env)
+    const raw = await readFile(configPath, "utf8")
+    const parsed = object(JSON.parse(raw) as unknown)
+    const servers = { ...object(parsed.mcpServers) }
+    if (!(serverName in servers)) return
+    delete servers[serverName]
+    await writeFile(configPath, `${JSON.stringify({ ...parsed, mcpServers: servers }, null, 2)}\n`, "utf8")
+    evictCachedExtension(agent, input, cacheFile)
+    return
+  }
+
+  throw new Error(t("unsupportedFeature"))
+}
+
+function evictCachedExtension(
+  agent: AgentStatus,
+  input: { kind: AgentExtension["kind"]; id: string },
+  cacheFile?: string,
+) {
+  const key = agentCacheKey(agent)
+  const hit = extensionCache.get(key)
+  if (!hit) return
+  const updated: AgentExtensionReport = {
+    ...hit.value,
+    extensions: hit.value.extensions.filter((ext) => {
+      if (ext.id === input.id && ext.kind === input.kind) return false
+      // When uninstalling a plugin, also drop its bundled skills and MCP servers from cache.
+      if (input.kind === "plugin" && ext.source === input.id) return false
+      return true
+    }),
+  }
+  extensionCache.set(key, { at: 0, value: updated })
+  void persistDiskCache(cacheFile)
+}
+
+export async function installUserSkill(
+  agents: AgentStatus[],
+  env: NodeJS.ProcessEnv,
+  input: { agentID: string; name: string; description: string; instructions: string },
+  cacheFile?: string,
+) {
+  const agent = agents.find((item) => item.id === input.agentID)
+  if (!agent) throw new Error(t("missingAgent"))
+  const slug = input.name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+  if (!slug) throw new Error("Skill name must contain letters or numbers")
+  const root =
+    agent.protocol === "codex"
+      ? join(env.CODEX_HOME || join(homedir(), ".codex"), "skills")
+      : join(claudeHome(env), "skills")
+  const skillDir = join(root, slug)
+  const skillPath = join(skillDir, "SKILL.md")
+  await mkdir(skillDir, { recursive: true })
+  const safeName = input.name.trim().replace(/\r?\n/g, " ")
+  const safeDesc = input.description.trim().replace(/\r?\n/g, " ")
+  const body = `---\nname: ${JSON.stringify(safeName)}\ndescription: ${JSON.stringify(safeDesc)}\n---\n\n${input.instructions.trim()}\n`
+  await writeFile(skillPath, body, "utf8")
+  extensionCache.delete(agentCacheKey(agent))
+  void persistDiskCache(cacheFile)
+  return skillPath
+}
+
+export async function addUserMcpServer(
+  agents: AgentStatus[],
+  env: NodeJS.ProcessEnv,
+  input: { name: string; command?: string; args?: string[]; url?: string },
+  cacheFile?: string,
+) {
+  const cleanName = input.name.trim()
+  if (!cleanName) throw new Error("MCP server name is required")
+  const configPath = claudeConfigFile(env)
+  const raw = await readFile(configPath, "utf8").catch(() => "{}")
+  const parsed = object(JSON.parse(raw) as unknown)
+  const servers = { ...object(parsed.mcpServers) }
+  servers[cleanName] = input.url?.trim()
+    ? { type: "http", url: input.url.trim() }
+    : { command: input.command?.trim() ?? "", args: input.args ?? [] }
+  await mkdir(dirname(configPath), { recursive: true })
+  await writeFile(configPath, `${JSON.stringify({ ...parsed, mcpServers: servers }, null, 2)}\n`, "utf8")
+  for (const agent of agents) {
+    if (agent.protocol === "claude") extensionCache.delete(agentCacheKey(agent))
+  }
+  void persistDiskCache(cacheFile)
 }
 
 export async function readAgentUsage(
@@ -211,6 +434,10 @@ async function codexExtensions(agent: AgentStatus, env: NodeJS.ProcessEnv): Prom
             path: string(skill.path) || undefined,
             enabled: skill.enabled !== false,
             toggleable: !!string(skill.path),
+            removable:
+              !string(skill.pluginId) &&
+              string(skill.scope) === "user" &&
+              !!removableUserSkillDir(string(skill.path), env),
           }
         }),
       ...array(plugins.marketplaces)
@@ -256,18 +483,20 @@ async function codexExtensions(agent: AgentStatus, env: NodeJS.ProcessEnv): Prom
 
 async function claudeExtensions(agent: AgentStatus, env: NodeJS.ProcessEnv): Promise<AgentExtension[]> {
   const home = claudeHome(env)
-  const listed = await run(agent.executable!, [...agent.args, "plugin", "list", "--json"], {
-    env,
-    timeout: 30_000,
-    maxBuffer: 8 * 1024 * 1024,
-  })
-  const plugins = array(JSON.parse(listed.stdout)).map(object)
-  const settings = object(
-    await readFile(claudeConfigFile(env), "utf8").then(
-      (text) => JSON.parse(text) as unknown,
-      () => ({}),
+  // Run CLI plugin listing, config read, and user skills directory scan in parallel.
+  const [listed, settings, userSkills] = await Promise.all([
+    run(agent.executable!, [...agent.args, "plugin", "list", "--json"], {
+      env,
+      timeout: 12_000,
+      maxBuffer: 8 * 1024 * 1024,
+    }),
+    readFile(claudeConfigFile(env), "utf8").then(
+      (text) => object(JSON.parse(text) as unknown),
+      () => object({}),
     ),
-  )
+    readSkills(join(home, "skills"), agent.id, { source: "user", enabled: true }),
+  ])
+  const plugins = array(JSON.parse(listed.stdout)).map(object)
   const pluginSkills = await Promise.all(
     plugins.map((plugin) =>
       readSkills(join(string(plugin.installPath), "skills"), agent.id, {
@@ -277,7 +506,7 @@ async function claudeExtensions(agent: AgentStatus, env: NodeJS.ProcessEnv): Pro
     ),
   )
   return [
-    ...(await readSkills(join(home, "skills"), agent.id, { source: "user", enabled: true })),
+    ...(userSkills.map((skill) => ({ ...skill, removable: !!removableUserSkillDir(skill.path, env) }))),
     ...pluginSkills.flat(),
     ...plugins.map(
       (plugin): AgentExtension => ({
@@ -290,6 +519,7 @@ async function claudeExtensions(agent: AgentStatus, env: NodeJS.ProcessEnv): Pro
         path: string(plugin.installPath) || undefined,
         enabled: plugin.enabled !== false,
         toggleable: true,
+        removable: true,
       }),
     ),
     ...plugins.flatMap((plugin) =>
@@ -315,6 +545,7 @@ async function claudeExtensions(agent: AgentStatus, env: NodeJS.ProcessEnv): Pro
         description: string(object(config).url) || string(object(config).command) || undefined,
         source: "user",
         toggleable: false,
+        removable: true,
       }),
     ),
   ]
@@ -565,11 +796,11 @@ async function withCodex<T>(agent: AgentStatus, env: NodeJS.ProcessEnv, use: (rp
   try {
     await proc.request(
       (id) => ({ id, method: "initialize", params: { clientInfo: { name: "codeink", version: "0.1.0" } } }),
-      15_000,
+      10_000,
     )
     proc.send({ method: "initialized", params: {} })
     return await use((method, params) =>
-      proc.request((id) => ({ id, method, params }), 30_000).then((value) => object(value.result)),
+      proc.request((id) => ({ id, method, params }), 12_000).then((value) => object(value.result)),
     )
   } finally {
     proc.dispose()

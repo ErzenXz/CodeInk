@@ -22,6 +22,7 @@ import { ServerConnection, serverName } from "@/context/server"
 import { useProviders } from "@/hooks/use-providers"
 import { NEW_SESSION_CONTENT_WIDTH } from "@/pages/session/new-session-layout"
 import { Persist, persisted } from "@/utils/persist"
+import { BinaryCanvas } from "./binary-canvas"
 import type { NewSessionDraftController } from "./new-session-draft-controller"
 import type { NewSessionWorkspaceController } from "./new-session-workspace-controller"
 
@@ -39,18 +40,30 @@ export function NewSessionView(props: {
       ? language.t("session.new.workspace.triggerLocal")
       : serverName(serverSDK().server)
 
+  let surfaceRef: HTMLDivElement | undefined
+
   return (
     <div class="@container relative flex flex-col min-h-0 h-full flex-1">
       <div
+        ref={surfaceRef}
         data-component="session-new-design"
         class="relative flex-1 min-h-0 overflow-hidden rounded-xl bg-v2-background-bg-deep group-data-[shell=sidebar]/shell:rounded-none group-data-[shell=sidebar]/shell:bg-v2-background-bg-base group-data-[shell=sidebar]/shell:shadow-[inset_0.5px_0_0_var(--v2-border-border-muted)]"
       >
+        <BinaryCanvas host={() => surfaceRef} />
+        <div
+          aria-hidden="true"
+          class="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(ellipse 460px 250px at center, var(--v2-background-bg-base) 22%, transparent 100%)",
+          }}
+        />
         <div class="absolute inset-0 flex items-center justify-center px-3 sm:px-6">
           <div class={NEW_SESSION_CONTENT_WIDTH}>
-            <div class="flex flex-col">
+            <div class="flex flex-col gap-2">
               <div
                 data-component="new-session-context"
-                class="flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-t-2xl border border-b-0 border-v2-border-border-muted bg-v2-background-bg-layer-02/70 px-3 py-1.5 text-[13px] text-v2-text-text-muted"
+                class="flex min-h-7 min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 px-1 text-[12px] text-v2-text-text-muted"
               >
                 <Show when={props.project.empty()}>
                   <PromptProjectAddButton controller={props.project} />
@@ -93,7 +106,7 @@ export function NewSessionView(props: {
                   </Show>
                 </Show>
               </div>
-              <div class="relative -mt-px [&_[data-component=prompt-input-v2]]:rounded-t-lg">
+              <div class="relative">
                 <PromptInputV2Composer controller={props.input} />
               </div>
             </div>

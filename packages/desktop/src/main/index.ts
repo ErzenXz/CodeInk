@@ -255,19 +255,15 @@ const main = Effect.gen(function* () {
 
   yield* Effect.promise(() => app.whenReady())
 
-  yield* Effect.promise(() => cleanupStoreFiles(app.getPath("userData"))).pipe(
-    Effect.tap((result) =>
-      Effect.sync(() => {
-        if (result.deleted.length === 0) return
-        logger.log("cleaned scoped store files", { count: result.deleted.length, scanned: result.scanned })
-      }),
-    ),
-    Effect.catch((error) =>
-      Effect.sync(() => {
-        logger.warn("failed to clean scoped store files", error)
-      }),
-    ),
-  )
+  // Clean up old scoped store files in the background without blocking first window paint.
+  void cleanupStoreFiles(app.getPath("userData"))
+    .then((result) => {
+      if (result.deleted.length === 0) return
+      logger.log("cleaned scoped store files", { count: result.deleted.length, scanned: result.scanned })
+    })
+    .catch((error) => {
+      logger.warn("failed to clean scoped store files", error)
+    })
   app.setAsDefaultProtocolClient("codeink")
   registerRendererProtocol()
   setDockIcon()
@@ -320,13 +316,23 @@ const main = Effect.gen(function* () {
   const updateTimer = setInterval(() => void updater.check(), 6 * 60 * 60 * 1000)
   updateTimer.unref()
   app.once("will-quit", () => clearInterval(updateTimer))
-  yield* Effect.promise(() => startNetLog()).pipe(
-    Effect.catch((error) =>
-      Effect.sync(() => {
-        logger.warn("failed to start net log", error)
-      }),
-    ),
-  )
+  app.on("window-all-closed", () => {
+    if (process.platform === "darwin") return
+    app.quit()
+  })
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length > 0) return
+    restoreMainWindows()
+  })
+
+  // Open the window immediately so the renderer paints while the local bridge starts in parallel.
+  const windows = restoreMainWindows()
+  if (windows.length) createMenu(menuDeps)
+
+  // Start network diagnostics in the background so it can never block sidecar initialization.
+  void startNetLog().catch((error) => {
+    logger.warn("failed to start net log", error)
+  })
 
   const loadingTask = yield* Effect.gen(function* () {
     logger.log("sidecar connection started", { version: SIDECAR_VERSION })
@@ -377,6 +383,13 @@ const main = Effect.gen(function* () {
       password,
     })
 
+    try {
+      refreshMenuBar = startMenuBar()
+      logger.log("menu bar started", { enabled: !!refreshMenuBar })
+    } catch (error) {
+      logger.error("menu bar setup failed", error)
+    }
+
     if (process.platform === "win32") {
       void wslServers.initialize().catch((error) => logger.error("wsl server initialization failed", error))
     }
@@ -394,24 +407,6 @@ const main = Effect.gen(function* () {
   }).pipe(forwardInitializationFailure(serverReady), Effect.forkChild)
 
   yield* Fiber.await(loadingTask)
-  try {
-    refreshMenuBar = startMenuBar()
-    logger.log("menu bar started", { enabled: !!refreshMenuBar })
-  } catch (error) {
-    logger.error("menu bar setup failed", error)
-  }
-
-  app.on("window-all-closed", () => {
-    if (process.platform === "darwin") return
-    app.quit()
-  })
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length > 0) return
-    restoreMainWindows()
-  })
-
-  const windows = restoreMainWindows()
-  if (windows.length) createMenu(menuDeps)
 })
 
 Effect.runFork(main)

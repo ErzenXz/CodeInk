@@ -1,13 +1,30 @@
 import { existsSync, readdirSync } from "node:fs"
 import { mkdir } from "node:fs/promises"
+import { homedir } from "node:os"
 import { join } from "node:path"
-import { app } from "electron"
 import { getStore } from "./store"
 import { FIRST_LAUNCH_ONBOARDING_COMPLETE_KEY, OLD_LAYOUT_ELIGIBLE_KEY } from "./store-keys"
 import { write as writeLog } from "./logging"
 import { hasExistingAppState } from "./install-state"
 
+const DEFAULT_PROJECT_PARENT = "CodeInk"
 const DEFAULT_PROJECT_DIR = "Default Project"
+
+/**
+ * Local Default Project directory kept strictly outside cloud-synced folders:
+ * - macOS: ~/CodeInk/Default Project (never synced by iCloud Drive Desktop & Documents)
+ * - Windows: %USERPROFILE%\CodeInk\Default Project (never synced by OneDrive Known Folders)
+ * - Linux: ~/CodeInk/Default Project
+ */
+export function defaultProjectPath() {
+  return join(homedir(), DEFAULT_PROJECT_PARENT, DEFAULT_PROJECT_DIR)
+}
+
+export async function ensureDefaultProject() {
+  const dir = defaultProjectPath()
+  await mkdir(dir, { recursive: true })
+  return dir
+}
 
 export function initializeOldLayoutEligibility(userDataPath: string) {
   const entries = existsSync(userDataPath) ? readdirSync(userDataPath, { withFileTypes: true }) : []
@@ -36,8 +53,7 @@ export async function finishFirstLaunchOnboarding(createDefaultProject: boolean)
     return null
   }
 
-  const defaultProject = createDefaultProject ? join(app.getPath("documents"), DEFAULT_PROJECT_DIR) : null
-  if (defaultProject) await mkdir(defaultProject, { recursive: true })
+  const defaultProject = createDefaultProject ? await ensureDefaultProject() : null
 
   getStore().set(FIRST_LAUNCH_ONBOARDING_COMPLETE_KEY, true)
   writeLog("onboarding", "first launch onboarding completed", { createDefaultProject, defaultProject })

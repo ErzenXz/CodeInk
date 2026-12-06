@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process"
 import { stat } from "node:fs/promises"
 import { basename, join } from "node:path"
-import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from "electron"
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, shell, systemPreferences } from "electron"
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron"
 import type { DesktopMenuAction } from "@codeink/app/desktop-menu"
 import { parseDesktopNativeBundle, type DesktopNativeBundle } from "@codeink/app/i18n/desktop-native"
@@ -26,20 +26,32 @@ import { createUpdaterSubscriptions } from "./updater-subscriptions"
 import { createDesktopDraftStore } from "./draft-store"
 import { nativeT } from "./native-translations"
 import {
+  addInstalledUserMcpServer,
+  checkInstalledAgentUpdates,
+  installInstalledUserSkill,
   listAgentRules,
-  gatewayStatus,
-  setGatewayKey,
   handoffPrompt,
   setAgentRules,
   listInstalledAgentExtensions,
   listInstalledAgents,
   readInstalledAgentInstructions,
   readInstalledAgentUsage,
+  removeInstalledAgentExtension,
   saveInstalledAgent,
   setInstalledAgentExtensionEnabled,
+  updateCodingAgent,
   writeInstalledAgentInstructions,
 } from "./server"
 import { agentSchema } from "./agent-store"
+import { ensureDefaultProject } from "./onboarding"
+import {
+  createGitCheckpoint,
+  listGitCheckpoints,
+  quickGitCommit,
+  readGitDiff,
+  restoreGitCheckpoint,
+  verifyProject,
+} from "./git-tools"
 import { setUsageMonitoringEnabled, usageMonitoringEnabled } from "./usage-monitoring"
 
 const pickerFilters = (ext?: string[]) => {
@@ -80,20 +92,17 @@ export function registerIpcHandlers(deps: Deps) {
   app.on("browser-window-created", (_event, win) => win.on("session-end", () => drafts.flush()))
 
   ipcMain.handle("agents-list", () => listInstalledAgents())
-  ipcMain.handle("gateway-status", () => gatewayStatus())
   ipcMain.handle("handoff-prompt", (_, sessionID: unknown) => {
     if (typeof sessionID !== "string" || !/^ses_[a-f0-9]{32}$/.test(sessionID)) throw new TypeError(t("unknownSession"))
     return handoffPrompt(sessionID)
-  })
-  ipcMain.handle("gateway-key-set", (_, provider: unknown, key: unknown) => {
-    if ((provider !== "vercel" && provider !== "openrouter") || typeof key !== "string" || key.length > 8192)
-      throw new TypeError("Invalid gateway credentials")
-    return setGatewayKey(provider, key)
   })
   ipcMain.handle("agents-save", (_, agent: unknown) => saveInstalledAgent(agentSchema.parse(agent)))
   ipcMain.handle("agents-extensions", (_, refresh: unknown) => listInstalledAgentExtensions(refresh === true))
   ipcMain.handle("agents-extension-toggle", (_, input: unknown) =>
     setInstalledAgentExtensionEnabled(extensionToggle(input)),
+  )
+  ipcMain.handle("agents-extension-remove", (_, input: unknown) =>
+    removeInstalledAgentExtension(extensionRemove(input)),
   )
   ipcMain.handle("agents-rules", () => listAgentRules())
   ipcMain.handle("agents-rules-set", (_, agentID: unknown, rules: unknown) => {
@@ -116,6 +125,62 @@ export function registerIpcHandlers(deps: Deps) {
     if (typeof agentID !== "string" || typeof content !== "string") throw new TypeError("Invalid instructions")
     return writeInstalledAgentInstructions(agentID, content)
   })
+  ipcMain.handle("agents-updates-check", (_, force: unknown) => checkInstalledAgentUpdates(force === true))
+  ipcMain.handle("agents-updates-install", (_, agentID: unknown) => {
+    if (typeof agentID !== "string" || !agentID.trim()) throw new TypeError("Invalid agent ID")
+    return updateCodingAgent(agentID)
+  })
+  ipcMain.handle("agents-skill-install", (_, input: unknown) => {
+    const value = input !== null && typeof input === "object" ? (input as Record<string, unknown>) : {}
+    if (
+      typeof value.agentID !== "string" ||
+      typeof value.name !== "string" ||
+      typeof value.description !== "string" ||
+      typeof value.instructions !== "string"
+    )
+      throw new TypeError("Invalid skill payload")
+    return installInstalledUserSkill({
+      agentID: value.agentID,
+      name: value.name,
+      description: value.description,
+      instructions: value.instructions,
+    })
+  })
+  ipcMain.handle("agents-mcp-add", (_, input: unknown) => {
+    const value = input !== null && typeof input === "object" ? (input as Record<string, unknown>) : {}
+    if (typeof value.name !== "string") throw new TypeError("Invalid MCP payload")
+    const args = Array.isArray(value.args) ? value.args.filter((item): item is string => typeof item === "string") : undefined
+    return addInstalledUserMcpServer({
+      name: value.name,
+      command: typeof value.command === "string" ? value.command : undefined,
+      args,
+      url: typeof value.url === "string" ? value.url : undefined,
+    })
+  })
+  ipcMain.handle("git-checkpoint-create", (_, directory: unknown, label: unknown) => {
+    if (typeof directory !== "string") throw new TypeError("Invalid directory")
+    return createGitCheckpoint(directory, typeof label === "string" ? label : "Manual checkpoint")
+  })
+  ipcMain.handle("git-checkpoint-list", (_, directory: unknown) => {
+    if (typeof directory !== "string") throw new TypeError("Invalid directory")
+    return listGitCheckpoints(directory)
+  })
+  ipcMain.handle("git-checkpoint-restore", (_, directory: unknown, id: unknown) => {
+    if (typeof directory !== "string" || typeof id !== "string") throw new TypeError("Invalid checkpoint restore")
+    return restoreGitCheckpoint(directory, id)
+  })
+  ipcMain.handle("git-diff-read", (_, directory: unknown, staged: unknown) => {
+    if (typeof directory !== "string") throw new TypeError("Invalid directory")
+    return readGitDiff(directory, staged === true)
+  })
+  ipcMain.handle("git-quick-commit", (_, directory: unknown, message: unknown) => {
+    if (typeof directory !== "string" || typeof message !== "string") throw new TypeError("Invalid commit payload")
+    return quickGitCommit(directory, message)
+  })
+  ipcMain.handle("project-verify", (_, directory: unknown) => {
+    if (typeof directory !== "string") throw new TypeError("Invalid directory")
+    return verifyProject(directory, process.env)
+  })
   ipcMain.handle("kill-sidecar", () => deps.killSidecar())
   ipcMain.handle("await-initialization", () => deps.awaitInitialization())
   ipcMain.handle("consume-initial-deep-links", () => deps.consumeInitialDeepLinks())
@@ -127,6 +192,7 @@ export function registerIpcHandlers(deps: Deps) {
   ipcMain.handle("finish-first-launch-onboarding", (_event: IpcMainInvokeEvent, createDefaultProject: boolean) =>
     deps.finishFirstLaunchOnboarding(createDefaultProject),
   )
+  ipcMain.handle("ensure-default-project", () => ensureDefaultProject())
   ipcMain.handle("is-old-layout-eligible", () => deps.isOldLayoutEligible())
   ipcMain.handle("get-display-backend", () => deps.getDisplayBackend())
   ipcMain.handle("set-display-backend", (_event: IpcMainInvokeEvent, backend: string | null) =>
@@ -151,6 +217,15 @@ export function registerIpcHandlers(deps: Deps) {
   ipcMain.handle("updater-install", () => deps.updater.install())
   ipcMain.handle("set-background-color", (_event: IpcMainInvokeEvent, color: string) => deps.setBackgroundColor(color))
   ipcMain.handle("export-debug-logs", () => deps.exportDebugLogs())
+  ipcMain.handle("get-system-accent-color", () => readSystemAccentColor())
+  if (process.platform === "darwin" || process.platform === "win32") {
+    systemPreferences.on("accent-color-changed", () => {
+      const color = readSystemAccentColor()
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send("system-accent-color-changed", color)
+      }
+    })
+  }
   ipcMain.handle("set-force-focus", (event: IpcMainInvokeEvent, enabled: boolean) =>
     setForceFocus(event.sender, enabled),
   )
@@ -290,12 +365,20 @@ export function registerIpcHandlers(deps: Deps) {
     return true
   })
 
-  ipcMain.handle("read-clipboard-image", () => {
-    const image = clipboard.readImage()
-    if (image.isEmpty()) return null
-    const buffer = image.toPNG().buffer
-    const size = image.getSize()
-    return { buffer, width: size.width, height: size.height }
+  ipcMain.handle("read-clipboard-image", async () => {
+    const items = await clipboard.read()
+    for (const item of items) {
+      const mime = item.types.find((type) => type === "image/png" || type.startsWith("image/"))
+      if (!mime) continue
+      const blob = await item.getType(mime)
+      if (!(blob instanceof Blob)) continue
+      const image = nativeImage.createFromBuffer(Buffer.from(await blob.arrayBuffer()))
+      if (image.isEmpty()) continue
+      const buffer = image.toPNG().buffer
+      const size = image.getSize()
+      return { buffer, width: size.width, height: size.height }
+    }
+    return null
   })
 
   ipcMain.handle("get-window-id", (event: IpcMainInvokeEvent) => {
@@ -375,4 +458,29 @@ function extensionToggle(input: unknown) {
   )
     throw new TypeError("Invalid extension toggle")
   return { agentID: value.agentID, kind, id: value.id, path: value.path, enabled: value.enabled }
+}
+
+function extensionRemove(input: unknown) {
+  const value = input !== null && typeof input === "object" ? (input as Record<string, unknown>) : {}
+  const kind = (["skill", "plugin", "mcp"] as const).find((item) => item === value.kind)
+  if (
+    !kind ||
+    typeof value.agentID !== "string" ||
+    typeof value.id !== "string" ||
+    (value.path !== undefined && typeof value.path !== "string") ||
+    (value.source !== undefined && typeof value.source !== "string")
+  )
+    throw new TypeError("Invalid extension remove")
+  return { agentID: value.agentID, kind, id: value.id, path: value.path, source: value.source }
+}
+
+function readSystemAccentColor(): string | null {
+  if (typeof systemPreferences.getAccentColor !== "function") return null
+  try {
+    const raw = systemPreferences.getAccentColor().trim().replace(/^#/, "")
+    if (!/^[0-9a-f]{6,8}$/i.test(raw)) return null
+    return `#${raw.slice(0, 6)}`
+  } catch {
+    return null
+  }
 }

@@ -1,23 +1,54 @@
-import { createMemo, createResource, For, Show } from "solid-js"
+import { createMemo, createResource, createSignal, For, Show } from "solid-js"
 import { ButtonV2 } from "@codeink/ui/v2/button-v2"
 import { Icon } from "@codeink/ui/v2/icon"
 import { MenuV2 } from "@codeink/ui/v2/menu-v2"
 import { useLanguage } from "@/context/language"
+import { useLocal } from "@/context/local"
 import { usePlatform, type AgentAccess, type AgentRulesReport } from "@/context/platform"
 import { showToast } from "@/utils/toast"
+
+type WorkflowPreset = {
+  id: string
+  name: string
+  providerID: string
+  modelID: string
+  access: AgentAccess
+  fast: boolean
+}
+
+const PRESETS_KEY = "codeink:workflow-presets:v1"
+
+function readPresets(): WorkflowPreset[] {
+  if (typeof window === "undefined") return []
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(PRESETS_KEY) ?? "[]") as unknown
+    return Array.isArray(parsed) ? (parsed as WorkflowPreset[]) : []
+  } catch {
+    return []
+  }
+}
+
+function writePresets(presets: WorkflowPreset[]) {
+  if (typeof window === "undefined") return
+  try {
+    window.localStorage.setItem(PRESETS_KEY, JSON.stringify(presets))
+  } catch {}
+}
 
 // Shared across composers so every open chat shows the same rules without refetching.
 let cached: AgentRulesReport[] | undefined
 
-/** Composer pill for the selected agent's access level and fast mode. */
+/** Composer pill for the selected agent's access level, fast mode, and pinned workflow presets. */
 export function PromptAccessControl(props: { providerID?: string; modelID?: string }) {
   const platform = usePlatform()
   const language = useLanguage()
+  const local = useLocal()
+  const [presets, setPresets] = createSignal<WorkflowPreset[]>(readPresets())
   const [reports, { mutate, refetch }] = createResource(
     async () => (cached = (await platform.agentWorkspace?.rules()) ?? []),
     { initialValue: cached },
   )
-  const loaded = () => (reports.state === "ready" || reports.state === "refreshing" ? reports.latest : undefined)
+  const loaded = () => (reports.state === "ready" || reports.state === "refreshing" ? reports.latest : cached)
   const report = createMemo(() => {
     const agentID = props.providerID?.replace(/^local-/, "")
     return loaded()?.find((item) => item.agentID === agentID)
@@ -45,6 +76,39 @@ export function PromptAccessControl(props: { providerID?: string; modelID?: stri
           description: cause instanceof Error ? cause.message : String(cause),
         })
       })
+  }
+
+  const saveCurrentPreset = () => {
+    const current = report()
+    if (!current || !props.providerID || !props.modelID) return
+    const name = `${current.name} · ${language.t(`prompt.access.${current.access}`)}`
+    const next: WorkflowPreset = {
+      id: `${props.providerID}:${props.modelID}:${current.access}:${current.fast ? "1" : "0"}`,
+      name,
+      providerID: props.providerID,
+      modelID: props.modelID,
+      access: current.access,
+      fast: current.fast,
+    }
+    const updated = [next, ...presets().filter((item) => item.id !== next.id)].slice(0, 6)
+    setPresets(updated)
+    writePresets(updated)
+    showToast({ variant: "success", title: `Pinned preset: ${name}` })
+  }
+
+  const applyPreset = async (preset: WorkflowPreset) => {
+    local.model.set({ providerID: preset.providerID, modelID: preset.modelID }, { recent: true })
+    const agentID = preset.providerID.replace(/^local-/, "")
+    await platform.agentWorkspace?.setRules(agentID, { access: preset.access, fast: preset.fast }).then((list) => {
+      if (list) mutate((cached = list))
+    })
+    showToast({ title: `Switched to ${preset.name}` })
+  }
+
+  const removePreset = (id: string) => {
+    const updated = presets().filter((item) => item.id !== id)
+    setPresets(updated)
+    writePresets(updated)
   }
 
   return (
@@ -114,6 +178,41 @@ export function PromptAccessControl(props: { providerID?: string; modelID?: stri
                   </span>
                 </MenuV2.CheckboxItem>
               </Show>
+              <MenuV2.Separator />
+              <MenuV2.Group>
+                <div class="flex items-center justify-between px-2.5 py-1">
+                  <span class="text-[11px] font-medium text-v2-text-text-faint">Presets</span>
+                  <button
+                    type="button"
+                    class="text-[11px] font-medium text-v2-text-text-muted hover:text-v2-text-text-base"
+                    onClick={() => saveCurrentPreset()}
+                  >
+                    + Pin current
+                  </button>
+                </div>
+                <Show when={presets().length > 0}>
+                  <For each={presets()}>
+                    {(preset) => (
+                      <div class="flex items-center gap-1 px-1">
+                        <MenuV2.Item class="min-w-0 flex-1 !h-7 !text-[12px]" onSelect={() => void applyPreset(preset)}>
+                          <span class="truncate">{preset.name}</span>
+                        </MenuV2.Item>
+                        <button
+                          type="button"
+                          aria-label="Remove preset"
+                          class="flex size-6 shrink-0 items-center justify-center rounded text-v2-text-text-faint hover:bg-v2-background-bg-layer-02 hover:text-v2-text-text-base"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            removePreset(preset.id)
+                          }}
+                        >
+                          <Icon name="close" size="small" class="size-3" />
+                        </button>
+                      </div>
+                    )}
+                  </For>
+                </Show>
+              </MenuV2.Group>
             </MenuV2.Content>
           </MenuV2.Portal>
         </MenuV2>

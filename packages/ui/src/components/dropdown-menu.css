@@ -2,11 +2,9 @@
 [data-component="dropdown-menu-sub-content"] {
   min-width: 8rem;
   overflow: hidden;
-  border-radius: var(--radius-lg);
-  border: none;
+  border-radius: 8px;
+  border: 1px solid var(--v2-border-border-base);
   background-color: var(--v2-glass-surface);
-  -webkit-backdrop-filter: var(--v2-glass-filter);
-  backdrop-filter: var(--v2-glass-filter);
   padding: 4px;
   box-shadow: var(--v2-glass-shadow-floating);
   z-index: 50;

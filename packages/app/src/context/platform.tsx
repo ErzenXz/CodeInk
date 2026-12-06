@@ -31,7 +31,7 @@ export type FatalRendererErrorLog = {
 export type LocalAgentConnection = {
   id: string
   name: string
-  protocol: "codex" | "claude" | "opencode" | "pi" | "acp" | "codeink"
+  protocol: "codex" | "claude" | "opencode" | "pi" | "acp"
   command: string
   args: string[]
   executable?: string
@@ -48,6 +48,7 @@ export type AgentExtension = {
   path?: string
   enabled?: boolean
   toggleable: boolean
+  removable?: boolean
   status?: string
   tools?: number
 }
@@ -107,6 +108,33 @@ export type AgentInstructions = {
   exists: boolean
 }
 
+export type AgentUpdateInfo = {
+  agentID: string
+  name: string
+  currentVersion?: string
+  latestVersion?: string
+  updateAvailable: boolean
+  canAutoUpdate: boolean
+  command?: string
+  checkedAt: number
+}
+
+export type GitCheckpoint = {
+  id: string
+  ref: string
+  label: string
+  createdAt: number
+  filesChanged: number
+  directory: string
+}
+
+export type ProjectVerifyResult = {
+  ok: boolean
+  command: string
+  output: string
+  durationMs: number
+}
+
 type PlatformBase = {
   localAgents?: {
     list(): Promise<LocalAgentConnection[]>
@@ -114,9 +142,7 @@ type PlatformBase = {
   }
   /** Skills, plugins, MCP servers, plan usage, and global instructions of locally installed agents. */
   agentWorkspace?: {
-    gatewayStatus(): Promise<{ vercel: boolean; openrouter: boolean }>
     handoffPrompt(sessionID: string): Promise<string | undefined>
-    setGatewayKey(provider: "vercel" | "openrouter", key: string): Promise<{ vercel: boolean; openrouter: boolean }>
     extensions(refresh?: boolean): Promise<AgentExtensionReport[]>
     setExtensionEnabled(input: {
       agentID: string
@@ -124,6 +150,13 @@ type PlatformBase = {
       id: string
       path?: string
       enabled: boolean
+    }): Promise<void>
+    removeExtension?(input: {
+      agentID: string
+      kind: AgentExtension["kind"]
+      id: string
+      path?: string
+      source?: string
     }): Promise<void>
     usage(refresh?: boolean): Promise<AgentUsageReport[]>
     usageMonitoringEnabled(): Promise<boolean>
@@ -134,6 +167,18 @@ type PlatformBase = {
     setRules(agentID: string, rules: { access: AgentAccess; fast: boolean }): Promise<AgentRulesReport[]>
     instructions(): Promise<AgentInstructions[]>
     saveInstructions(agentID: string, content: string): Promise<void>
+    checkUpdates?(force?: boolean): Promise<AgentUpdateInfo[]>
+    updateAgent?(agentID: string): Promise<AgentUpdateInfo>
+    installSkill?(input: { agentID: string; name: string; description: string; instructions: string }): Promise<string>
+    addMcpServer?(input: { name: string; command?: string; args?: string[]; url?: string }): Promise<void>
+    git?: {
+      createCheckpoint(directory: string, label?: string): Promise<GitCheckpoint | null>
+      listCheckpoints(directory: string): Promise<GitCheckpoint[]>
+      restoreCheckpoint(directory: string, id: string): Promise<GitCheckpoint[]>
+      readDiff(directory: string, staged?: boolean): Promise<{ diff: string; status: string; truncated: boolean }>
+      quickCommit(directory: string, message: string): Promise<{ hash: string; summary: string }>
+      verifyProject(directory: string): Promise<ProjectVerifyResult>
+    }
   }
   /** App version */
   version?: string

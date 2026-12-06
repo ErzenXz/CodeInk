@@ -1,8 +1,13 @@
+import { existsSync, readFileSync } from "node:fs"
+import { mkdir, writeFile } from "node:fs/promises"
+import { dirname } from "node:path"
 import type { Provider } from "@codeink/sdk/v2/client"
 import type { AgentStatus } from "../shared/types"
 import { t } from "../shared/i18n"
 import { discoverModels, type AgentModel } from "./adapters/model-discovery"
-import type { GatewayProvider } from "./gateway-keys"
+
+const CATALOG_TTL_MS = 10 * 60_000
+const RETRY_TTL_MS = 30_000
 
 type Entry = {
   agentID: string
@@ -16,11 +21,14 @@ type Entry = {
 export class ModelCatalog {
   private entries = new Map<string, Entry>()
   private closed = false
+  private saveTimer?: ReturnType<typeof setTimeout>
   constructor(
     private env: NodeJS.ProcessEnv,
     private changed: () => void,
-    private gatewayKey: (provider: GatewayProvider) => string | undefined = () => undefined,
-  ) {}
+    private cacheFile?: string,
+  ) {
+    this.hydrate()
+  }
 
   list(agents: AgentStatus[], directory: string) {
     const all: Provider[] = []
@@ -74,21 +82,58 @@ export class ModelCatalog {
       this.entries.delete(key)
       entry.controller?.abort()
     }
+    this.schedulePersist()
   }
 
   dispose() {
     this.closed = true
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer)
+      this.saveTimer = undefined
+    }
     this.invalidate()
   }
 
+  private hydrate() {
+    if (!this.cacheFile || !existsSync(this.cacheFile)) return
+    try {
+      const parsed = JSON.parse(readFileSync(this.cacheFile, "utf8")) as unknown
+      if (!parsed || typeof parsed !== "object") return
+      for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+        if (!value || typeof value !== "object") continue
+        const record = value as { agentID?: unknown; models?: unknown }
+        if (typeof record.agentID !== "string" || !Array.isArray(record.models) || record.models.length === 0) continue
+        // Hydrate as stale (expires: 0) so the first read serves instantly AND triggers a live background refresh.
+        this.entries.set(key, {
+          agentID: record.agentID,
+          models: record.models as AgentModel[],
+          status: "ready",
+          expires: 0,
+        })
+      }
+    } catch {
+      // Ignore corrupt disk cache and rediscover cleanly.
+    }
+  }
+
+  private schedulePersist() {
+    if (!this.cacheFile || this.closed || this.saveTimer) return
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = undefined
+      if (!this.cacheFile || this.closed) return
+      const snapshot: Record<string, { agentID: string; models: AgentModel[] }> = {}
+      for (const [key, entry] of this.entries) {
+        if (entry.models.length > 0) snapshot[key] = { agentID: entry.agentID, models: entry.models }
+      }
+      void mkdir(dirname(this.cacheFile), { recursive: true })
+        .then(() => writeFile(this.cacheFile!, JSON.stringify(snapshot), "utf8"))
+        .catch(() => undefined)
+    }, 500)
+    this.saveTimer.unref()
+  }
+
   private entry(agent: AgentStatus, directory: string) {
-    const key = JSON.stringify([
-      agent.id,
-      agent.protocol,
-      agent.executable,
-      agent.args,
-      agent.protocol === "codeink" ? "" : directory,
-    ])
+    const key = JSON.stringify([agent.id, agent.protocol, agent.executable, agent.args, directory])
     const cached = this.entries.get(key)
     if (cached?.pending || (cached && cached.expires > Date.now()) || this.closed) return cached
     // Limit retained project catalogs; cancelling eviction also releases its process.
@@ -109,16 +154,22 @@ export class ModelCatalog {
       directory,
       env: this.env,
       signal: controller.signal,
-      gatewayKey: this.gatewayKey,
     })
       .then((models) => {
-        entry.models = models.sort((a, b) => Number(b.default === true) - Number(a.default === true))
-        entry.status = models.length ? "ready" : "unavailable"
-        entry.expires = Date.now() + (models.length ? 5 * 60_000 : 30_000)
+        if (models.length > 0) {
+          entry.models = models.sort((a, b) => Number(b.default === true) - Number(a.default === true))
+          entry.status = "ready"
+          entry.expires = Date.now() + CATALOG_TTL_MS
+          this.schedulePersist()
+          return
+        }
+        // Keep previously discovered models if a refresh returns empty transiently.
+        if (entry.models.length === 0) entry.status = "unavailable"
+        entry.expires = Date.now() + RETRY_TTL_MS
       })
       .catch(() => {
-        entry.status = "unavailable"
-        entry.expires = Date.now() + 30_000
+        if (entry.models.length === 0) entry.status = "unavailable"
+        entry.expires = Date.now() + RETRY_TTL_MS
       })
       .finally(() => {
         clearTimeout(timer)

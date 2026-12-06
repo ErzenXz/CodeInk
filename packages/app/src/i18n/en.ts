@@ -1,7 +1,7 @@
 import { DESKTOP_NATIVE_ENGLISH } from "./desktop-native"
 
 export const dict = {
-  "codeink.channel.earlyAccess": "Early Access",
+  "codeink.channel.earlyAccess": "Preview",
   ...DESKTOP_NATIVE_ENGLISH,
   "command.category.suggested": "Suggested",
   "command.category.view": "View",
@@ -904,16 +904,16 @@ export const dict = {
   "settings.codeinkAgent.removed": "Gateway key removed",
   "settings.codeinkAgent.note":
     "Keys are stored on this device and sent to the selected gateway for API requests. CodeInk Agent asks before running terminal commands unless you select Full access.",
-  "help.agent.toast.ariaLabel": "Introducing CodeInk Agent",
-  "help.agent.toast.dismiss": "Dismiss CodeInk Agent introduction",
-  "help.agent.title": "Introducing CodeInk Agent",
-  "help.agent.description": "Code with your gateway models",
-  "help.agent.eyebrow": "New in CodeInk",
+  "help.agent.toast.ariaLabel": "Introducing Piko",
+  "help.agent.toast.dismiss": "Dismiss Piko introduction",
+  "help.agent.title": "Powered by Piko",
+  "help.agent.description": "Native Rust coding agent, built in",
+  "help.agent.eyebrow": "Built into CodeInk",
   "help.agent.introduction":
-    "CodeInk Agent works in your project using a single terminal tool. Choose a model from Vercel AI Gateway or OpenRouter, then start a chat.",
-  "help.agent.terminal": "Read files, make changes, and run tests through the terminal.",
-  "help.agent.keys": "Add your own API key in Settings. CodeInk asks before running terminal commands by default.",
-  "help.agent.setup": "Set up CodeInk Agent",
+    "Piko is a tiny, native Rust coding agent bundled with CodeInk. It supports ACP, automatic model discovery, reasoning controls, MCP, and subagents with minimal memory footprint.",
+  "help.agent.terminal": "Read files, patch code, run terminals, and spawn subagents.",
+  "help.agent.keys": "Sign in with `piko login` or configure providers in Settings to start coding immediately.",
+  "help.agent.setup": "Open Agents in Settings",
   "sidebar.context.session.newChat": "New chat here",
   "sidebar.context.session.copyLink": "Copy local link",
   "sidebar.context.session.copyID": "Copy chat ID",

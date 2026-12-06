@@ -83,7 +83,7 @@ export const SettingsModelsV2: Component = () => {
 
       <div class="settings-v2-tab-body settings-v2-models">
         <Show
-          when={!list.grouped.loading}
+          when={!list.grouped.loading || (list.grouped.latest?.length ?? 0) > 0}
           fallback={
             <div class="settings-v2-models-status">
               {language.t("common.loading")}
@@ -158,19 +158,21 @@ export const SettingsModelsV2: Component = () => {
                           {(item) => {
                             const key = { providerID: item.provider.id, modelID: item.id }
                             return (
-                              <SettingsRowV2 title={<ModelLabel model={item} />} description="">
-                                <div>
-                                  <Switch
-                                    checked={models.visible(key)}
-                                    onChange={(checked) => {
-                                      models.setVisibility(key, checked)
-                                    }}
-                                    hideLabel
-                                  >
-                                    {item.name}
-                                  </Switch>
-                                </div>
-                              </SettingsRowV2>
+                              <div style={{ "content-visibility": "auto", "contain-intrinsic-size": "auto 44px" }}>
+                                <SettingsRowV2 title={<ModelLabel model={item} />} description="">
+                                  <div>
+                                    <Switch
+                                      checked={models.visible(key)}
+                                      onChange={(checked) => {
+                                        models.setVisibility(key, checked)
+                                      }}
+                                      hideLabel
+                                    >
+                                      {item.name}
+                                    </Switch>
+                                  </div>
+                                </SettingsRowV2>
+                              </div>
                             )
                           }}
                         </For>

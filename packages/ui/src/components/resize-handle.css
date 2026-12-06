@@ -1,10 +1,11 @@
 [data-component="resize-handle"] {
   position: absolute;
-  z-index: 10;
+  z-index: 30;
 
   &::after {
     content: "";
     position: absolute;
+    background: var(--v2-border-border-strong, var(--border-strong-base));
     opacity: 0;
     transition: opacity 0.15s ease-in-out;
   }
@@ -17,7 +18,7 @@
   &:where([data-direction="horizontal"]) {
     inset-block: 0;
     inset-inline-end: 0;
-    width: 8px;
+    width: 10px;
     transform: translateX(50%);
     cursor: col-resize;
 

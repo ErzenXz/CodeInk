@@ -4,7 +4,7 @@ import { CHANNEL, UPDATER_ENABLED } from "./constants"
 import { createUpdaterController } from "./updater-controller"
 import { checkCodeInkRelease, downloadURL } from "./release-update"
 import { getLogger } from "./logging"
-import { openExternalURL } from "./windows"
+import { openExternalURL, setAppQuitting } from "./windows"
 import { nativeT } from "./native-translations"
 
 export function setupUpdater() {
@@ -30,12 +30,18 @@ export function setupUpdater() {
     checkForUpdates: nativeSupported
       ? async () => (await (await getNative()).checkForUpdates())?.updateInfo.version ?? app.getVersion()
       : () => checkCodeInkRelease(CHANNEL),
+    openDownload: () => openExternalURL(downloadURL(CHANNEL)),
     ...(nativeSupported
       ? {
-          downloadUpdate: async () => { await (await getNative()).downloadUpdate() },
-          installUpdate: async () => { (await getNative()).quitAndInstall() },
+          downloadUpdate: async () => {
+            await (await getNative()).downloadUpdate()
+          },
+          installUpdate: async () => {
+            setAppQuitting()
+            ;(await getNative()).quitAndInstall(false, true)
+          },
         }
-      : { openDownload: () => openExternalURL(downloadURL(CHANNEL)) }),
+      : {}),
     log: (message, data) => logger.log(message, data),
   })
 }
@@ -44,11 +50,15 @@ export async function showUpdaterDialog(controller: ReturnType<typeof setupUpdat
   const state = await controller.check()
   if (state.status === "error") {
     if (!alertOnFail) return
-    await dialog.showMessageBox({
+    const response = await dialog.showMessageBox({
       type: "error",
       message: nativeT("desktop.updater.dialog.checkFailed.message"),
       title: nativeT("desktop.updater.dialog.checkFailed.title"),
+      buttons: [nativeT("desktop.updater.dialog.download"), nativeT("desktop.updater.dialog.later")],
+      defaultId: 0,
+      cancelId: 1,
     })
+    if (response.response === 0) openExternalURL(downloadURL(CHANNEL))
     return
   }
   if (state.status === "up-to-date") {

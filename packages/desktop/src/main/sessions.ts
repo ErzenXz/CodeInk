@@ -4,16 +4,24 @@ import type { AgentEvent, AgentRules, Answer, Message, SendInput, Session } from
 import type { Adapter } from "./adapters/types"
 import { connectAgent, resolveExecutable } from "./agents"
 import { WorkspaceStore } from "./agent-store"
-import type { GatewayProvider } from "./gateway-keys"
+import { createGitCheckpoint } from "./git-tools"
+
+const IDLE_ADAPTER_TTL_MS = 3 * 60_000
+const MAX_IDLE_ADAPTERS = 2
 
 export class Sessions {
   private adapters = new Map<string, Adapter>()
   private connections = new Map<string, symbol>()
+  private idleTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  private idleOrder: string[] = []
+  private admitting = new Set<string>()
   private dirty = new Set<Session>()
   private messageIndexes = new WeakMap<Session, Map<string, Message>>()
   private currentUsers = new WeakMap<Session, Message>()
   private pendingSteers = new Map<string, { input: SendInput; result: Promise<Session> }>()
   private flushTimer?: ReturnType<typeof setTimeout>
+  private saveTimer?: ReturnType<typeof setTimeout>
+  private pendingSave = new Set<Session>()
   /** Sessions whose agent must relaunch before the next turn so changed rules take effect. */
   private stale = new Set<string>()
   constructor(
@@ -24,7 +32,6 @@ export class Sessions {
       fast: [],
       auto: [],
     }),
-    private gatewayKey: (provider: GatewayProvider) => string | undefined = () => undefined,
     private connect = connectAgent,
   ) {}
 
@@ -77,10 +84,13 @@ export class Sessions {
     const agent = this.store.state.agents.find((value) => value.id === input.agentID)
     if (!agent) throw new Error(t("unknownAgent"))
     const existing = input.sessionID ? this.get(input.sessionID) : undefined
+    if (existing) this.cancelIdleReap(existing.id)
     if (existing && this.retry(existing, input)) return snapshot ? structuredClone(existing) : undefined
     if (existing && (existing.agentID !== input.agentID || existing.directory !== input.directory))
       throw new Error(t("modelLocked"))
+    if (existing && this.admitting.has(existing.id)) throw new Error(t("busy"))
     if (existing?.status === "running") {
+      this.cancelIdleReap(existing.id)
       if (input.delivery !== "steer") throw new Error(t("busy"))
       if (existing.model !== input.model || existing.variant !== input.variant) throw new Error(t("steerModelMismatch"))
       const adapter = this.adapters.get(existing.id)
@@ -114,7 +124,13 @@ export class Sessions {
         if (pendingKey) this.pendingSteers.delete(pendingKey)
       }
     }
-    const executable = agent.protocol === "codeink" ? "builtin" : await resolveExecutable(agent.command, this.env)
+    if (existing) this.admitting.add(existing.id)
+    let executable: string | undefined
+    try {
+      executable = await resolveExecutable(agent.command, this.env)
+    } finally {
+      if (existing) this.admitting.delete(existing.id)
+    }
     if (!executable) throw new Error(t("missingAgent"))
     const session: Session = existing ?? {
       id: randomUUID(),
@@ -131,6 +147,7 @@ export class Sessions {
     // Recheck after executable resolution, which yields to concurrent IPC requests.
     if (this.retry(session, input)) return snapshot ? structuredClone(session) : undefined
     if (session.status === "running") throw new Error(t("busy"))
+    this.cancelIdleReap(session.id)
     if (this.stale.delete(session.id)) {
       this.connections.delete(session.id)
       this.adapters.get(session.id)?.dispose()
@@ -164,6 +181,8 @@ export class Sessions {
         context: input.handoffContext ?? "",
       }
     if (!existing) this.store.state.sessions.unshift(session)
+    // Snapshot working tree before the agent edits files so the user can always roll back to this turn.
+    void createGitCheckpoint(session.directory, input.text.trim() || "Before turn").catch(() => null)
     const message: Message = {
       id: input.messageID ?? `msg_${Date.now().toString(16)}${randomUUID().replaceAll("-", "")}`,
       role: "user",
@@ -198,20 +217,19 @@ export class Sessions {
         remoteID: session.remoteID,
         history: session.remoteID
           ? session.messages
-              .slice(agent.protocol === "codeink" ? -100 : -25, -1)
+              .slice(-25, -1)
               .filter(
                 (message): message is Message & { role: "user" | "assistant" } =>
                   message.role === "user" || message.role === "assistant",
               )
-              .slice(agent.protocol === "codeink" ? -40 : -12)
+              .slice(-12)
               .map((message) => ({
                 role: message.role,
-                text: message.text.slice(agent.protocol === "codeink" ? -4000 : -1000),
+                text: message.text.slice(-1000),
               }))
           : undefined,
         rules: () => this.effectiveRules(session),
         emit,
-        gatewayKey: this.gatewayKey,
       })
     this.adapters.set(session.id, adapter)
     // IPC returns the admitted session immediately; process events stream separately.
@@ -273,28 +291,61 @@ export class Sessions {
         message.completedAt = Date.now()
         if (message.tool?.status === "running") message.tool.status = "completed"
       })
+      if (session.approvals.length === 0) this.scheduleIdleReap(session.id)
     }
     if (event.type === "done" || event.type === "error") {
       this.messageIndexes.delete(session)
       this.currentUsers.delete(session)
     }
     session.updatedAt = Date.now()
-    // Coalesce all active agents into one disk snapshot per 50 ms window.
+    // Publish UI updates at ~30fps (32ms), while debouncing disk snapshots to 1s during active streaming
+    // and flushing immediately on turn boundaries (done, error, approval, session).
     this.dirty.add(session)
-    if (this.flushTimer) return
-    this.flushTimer = setTimeout(() => {
-      this.flushTimer = undefined
+    this.pendingSave.add(session)
+    const flushNow =
+      event.type === "done" || event.type === "error" || event.type === "approval" || event.type === "session"
+    if (flushNow) {
+      if (this.flushTimer) {
+        clearTimeout(this.flushTimer)
+        this.flushTimer = undefined
+      }
+      if (this.saveTimer) {
+        clearTimeout(this.saveTimer)
+        this.saveTimer = undefined
+      }
       const dirty = [...this.dirty]
       this.dirty.clear()
       dirty.forEach(this.publish)
-      void this.store.save().catch((error: Error) => {
-        dirty.forEach((session) => {
-          session.status = "error"
-          session.messages.push({ id: randomUUID(), role: "error", text: error.message })
-          this.publish(session)
-        })
+      this.flushDisk()
+      return
+    }
+    if (!this.flushTimer) {
+      this.flushTimer = setTimeout(() => {
+        this.flushTimer = undefined
+        const dirty = [...this.dirty]
+        this.dirty.clear()
+        dirty.forEach(this.publish)
+      }, 32)
+    }
+    if (!this.saveTimer) {
+      this.saveTimer = setTimeout(() => {
+        this.saveTimer = undefined
+        this.flushDisk()
+      }, 1000)
+    }
+  }
+
+  private flushDisk() {
+    if (this.pendingSave.size === 0) return
+    const saved = [...this.pendingSave]
+    this.pendingSave.clear()
+    void this.store.save().catch((error: Error) => {
+      saved.forEach((session) => {
+        session.status = "error"
+        session.messages.push({ id: randomUUID(), role: "error", text: error.message })
+        this.publish(session)
       })
-    }, 50)
+    })
   }
 
   private retry(session: Session, input: SendInput) {
@@ -320,7 +371,43 @@ export class Sessions {
     if (!session) throw new Error(t("unknownSession"))
     return session
   }
+  private cancelIdleReap(id: string) {
+    const timer = this.idleTimers.get(id)
+    if (timer) {
+      clearTimeout(timer)
+      this.idleTimers.delete(id)
+    }
+    const idx = this.idleOrder.indexOf(id)
+    if (idx >= 0) this.idleOrder.splice(idx, 1)
+  }
+
+  private reapIdleAdapter(id: string) {
+    this.cancelIdleReap(id)
+    const session = this.store.state.sessions.find((value) => value.id === id)
+    if (session && (session.status === "running" || session.approvals.length > 0)) return
+    const adapter = this.adapters.get(id)
+    if (!adapter) return
+    this.connections.delete(id)
+    adapter.dispose()
+    this.adapters.delete(id)
+  }
+
+  private scheduleIdleReap(id: string) {
+    if (!this.adapters.has(id)) return
+    this.cancelIdleReap(id)
+    this.idleOrder.push(id)
+    const timer = setTimeout(() => this.reapIdleAdapter(id), IDLE_ADAPTER_TTL_MS)
+    timer.unref?.()
+    this.idleTimers.set(id, timer)
+    // Keep at most MAX_IDLE_ADAPTERS warm subprocesses in RAM; evict oldest idle immediately.
+    while (this.idleOrder.length > MAX_IDLE_ADAPTERS) {
+      const oldest = this.idleOrder.shift()
+      if (oldest) this.reapIdleAdapter(oldest)
+    }
+  }
+
   async stop(id: string) {
+    this.cancelIdleReap(id)
     const session = this.get(id)
     const adapter = this.adapters.get(id)
     this.connections.delete(id)
@@ -345,6 +432,7 @@ export class Sessions {
     await this.store.save()
   }
   async answer(id: string, requestID: string, answer: Answer) {
+    this.cancelIdleReap(id)
     const session = this.get(id)
     const adapter = this.adapters.get(id)
     if (!adapter || !session.approvals.some((item) => item.id === requestID)) throw new Error(t("noApproval"))
@@ -365,17 +453,23 @@ export class Sessions {
     this.store.state.sessions
       .filter((session) => session.agentID === id)
       .forEach((session) => {
+        this.cancelIdleReap(session.id)
         this.connections.delete(session.id)
         this.adapters.get(session.id)?.dispose()
         this.adapters.delete(session.id)
       })
   }
   async dispose() {
+    this.idleTimers.forEach((timer) => clearTimeout(timer))
+    this.idleTimers.clear()
+    this.idleOrder = []
     this.connections.clear()
     this.adapters.forEach((adapter) => adapter.dispose())
     this.adapters.clear()
     if (this.flushTimer) clearTimeout(this.flushTimer)
+    if (this.saveTimer) clearTimeout(this.saveTimer)
     this.dirty.clear()
+    this.pendingSave.clear()
     await this.store.save()
   }
 }

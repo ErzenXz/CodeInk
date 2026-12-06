@@ -276,25 +276,35 @@
   table {
     width: 100%;
     border-collapse: collapse;
-    margin: 16px 0;
-    font-size: var(--font-size-base);
+    margin: 14px 0;
+    font-size: 13.5px;
+    line-height: 1.5;
     display: block;
     overflow-x: auto;
   }
 
   th,
   td {
-    /* Minimal borders for structure, matching TUI "lines" roughly but keeping it web-clean */
-    border-bottom: 0.5px solid var(--v2-border-border-muted);
-    padding: 12px;
+    border-bottom: 1px solid var(--v2-border-border-muted);
+    padding: 10px 16px 10px 0;
     text-align: start;
     vertical-align: top;
   }
 
+  th:last-child,
+  td:last-child {
+    padding-right: 0;
+  }
+
+  tr:last-child td {
+    border-bottom: 0;
+  }
+
   th {
     color: var(--v2-text-text-base);
-    font-weight: var(--font-weight-medium);
-    border-bottom: 0.5px solid var(--v2-border-border-base);
+    font-weight: 560;
+    font-size: 13px;
+    border-bottom: 1px solid var(--v2-border-border-base);
   }
 
   /* Images */
@@ -313,35 +323,34 @@
 
 @keyframes markdown-stream-enter {
   from {
-    opacity: 0.45;
-    transform: translateY(3px);
+    opacity: 0.72;
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
 @keyframes markdown-stream-caret {
   0%,
   100% {
-    opacity: 0.32;
+    opacity: 0.25;
   }
   50% {
-    opacity: 0.9;
+    opacity: 0.85;
   }
 }
 
 [data-component="markdown"][data-animate-streaming="true"] {
   > [data-markdown-entering] > * {
-    animation: markdown-stream-enter 120ms ease-out both;
+    animation: markdown-stream-enter 90ms ease-out both;
   }
 
-  > [data-markdown-block]:last-child :is(p, li, h1, h2, h3, h4, h5, h6):last-child::after {
+  > [data-markdown-block]:last-child :is(p, li, h1, h2, h3, h4, h5, h6):last-child:not(:has(p, li, ul, ol, pre, blockquote))::after {
     content: "";
     display: inline-block;
     width: 2px;
-    height: 0.8em;
+    height: 0.85em;
+    vertical-align: -0.1em;
     margin-inline-start: 3px;
     border-radius: var(--radius-xs);
     background: var(--v2-text-text-base);

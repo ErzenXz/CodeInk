@@ -1,7 +1,7 @@
 import { ProviderIcon } from "@codeink/ui/provider-icon"
 import { compareModels, ModelLabel } from "./model-presentation"
 import { Popover as Kobalte } from "@kobalte/core/popover"
-import { Component, ComponentProps, createEffect, createMemo, For, JSX, Show } from "solid-js"
+import { Component, ComponentProps, createDeferred, createEffect, createMemo, For, JSX, Show, startTransition } from "solid-js"
 import { createStore } from "solid-js/store"
 import { Portal } from "solid-js/web"
 import { useLocal } from "@/context/local"
@@ -32,6 +32,9 @@ type ModelItem = ReturnType<ModelState["list"]>[number]
 
 const modelKey = (model: ModelItem) => `${model.provider.id}:${model.id}`
 const manageKey = "action:manage"
+const PREVIEW_PER_PROVIDER = 6
+const INITIAL_VISIBLE_ROWS = 40
+const PAGE_VISIBLE_ROWS = 60
 
 const sortModelGroups = (a: { category: string; items: ModelItem[] }, b: { category: string; items: ModelItem[] }) => {
   const aIndex = popularProviders.indexOf(a.category)
@@ -241,6 +244,7 @@ export function ModelSelectorPopoverV2(props: {
     <ModelSelectorPopoverV2View
       trigger={props.trigger}
       models={controller.models}
+      providers={controller.providers}
       groups={controller.groups}
       current={controller.current}
       select={controller.select}
@@ -260,26 +264,49 @@ function createModelSelectorController(input: {
   onSelect: () => void
 }) {
   const model = input.model ?? useLocal().model
+  // Pre-sort once whenever the catalog changes instead of sorting on every keystroke.
   const allModels = createMemo(() =>
     model
       .list()
       .filter((item) => !isRetiredModelProvider(item.provider.id))
       .filter((item) => model.visible({ modelID: item.id, providerID: item.provider.id }))
-      .filter((item) => (input.provider() ? item.provider.id === input.provider() : true)),
+      .filter((item) => (input.provider() ? item.provider.id === input.provider() : true))
+      .sort(compareModels),
   )
 
+  const providers = createMemo(() => {
+    const byProvider = new Map<string, { id: string; name: string; count: number; sample: ModelItem }>()
+    for (const item of allModels()) {
+      const existing = byProvider.get(item.provider.id)
+      if (existing) {
+        existing.count += 1
+        continue
+      }
+      byProvider.set(item.provider.id, { id: item.provider.id, name: item.provider.name, count: 1, sample: item })
+    }
+    return Array.from(byProvider.values())
+      .sort((a, b) => sortModelGroups({ category: a.id, items: [a.sample] }, { category: b.id, items: [b.sample] }))
+      .map(({ id, name, count }) => ({ id, name, count }))
+  })
+
   return {
-    models: (search: string) => {
-      const query = search.trim()
-      const filtered = query
-        ? allModels().filter((item) => matchesModelSearch(query, [item.name, item.id, item.provider.name]))
-        : allModels()
-      return [...filtered].sort(compareModels)
+    providers,
+    models: (search: string | undefined, providerFilter: string | undefined) => {
+      const query = (search ?? "").trim()
+      const provider = providerFilter ?? "all"
+      const scoped = provider === "all" ? allModels() : allModels().filter((item) => item.provider.id === provider)
+      if (!query) return scoped
+      return scoped.filter((item) => matchesModelSearch(query, [item.name, item.id, item.provider.name]))
     },
     groups: (models: ModelItem[]) => {
       const byProvider = new Map<string, ModelItem[]>()
       for (const item of models) {
-        byProvider.set(item.provider.id, [...(byProvider.get(item.provider.id) ?? []), item])
+        const list = byProvider.get(item.provider.id)
+        if (list) {
+          list.push(item)
+          continue
+        }
+        byProvider.set(item.provider.id, [item])
       }
       return Array.from(byProvider, ([category, items]) => ({ category, items })).sort(sortModelGroups)
     },
@@ -296,7 +323,8 @@ function createModelSelectorController(input: {
 
 function ModelSelectorPopoverV2View(props: {
   trigger: ModelSelectorTrigger
-  models: (search: string) => ModelItem[]
+  providers: () => { id: string; name: string; count: number }[]
+  models: (search: string, providerFilter: string) => ModelItem[]
   groups: (models: ModelItem[]) => { category: string; items: ModelItem[] }[]
   current: () => string | undefined
   select: (item: ModelItem) => void
@@ -307,52 +335,78 @@ function ModelSelectorPopoverV2View(props: {
   const [store, setStore] = createStore({
     open: false,
     search: "",
+    provider: "all",
     active: "",
     detail: undefined as { key: string; top: number; left: number } | undefined,
-    // Rows rendered so far; the first frame only needs what fits the 220px list.
-    limit: Infinity,
+    visibleLimit: INITIAL_VISIBLE_ROWS,
   })
   let searchRef: HTMLInputElement | undefined
   let contentRef: HTMLDivElement | undefined
   const dismiss = createMenuDismissController(() => contentRef)
 
-  const models = createMemo(() => props.models(store.search))
+  const deferredSearch = createDeferred(() => (store.search ?? "").trim())
+  const models = createMemo(() => props.models(deferredSearch() ?? "", store.provider ?? "all"))
   const groups = createMemo(() => props.groups(models()))
-  const keys = () => [...models().map(modelKey), manageKey]
+  const isOverview = () => (store.provider ?? "all") === "all" && !(deferredSearch() ?? "") && props.providers().length > 1
+
+  // In "All" overview mode, cap huge providers to PREVIEW_PER_PROVIDER rows (always keeping the current model visible).
+  // In single-provider or search mode, window rows incrementally so even 500-model providers open in < 2ms.
+  const displayGroups = createMemo(() => {
+    const currentKey = props.current()
+    if (isOverview()) {
+      return groups().map((group) => {
+        if (group.items.length <= PREVIEW_PER_PROVIDER) {
+          return { ...group, total: group.items.length, shown: group.items }
+        }
+        const preview = group.items.slice(0, PREVIEW_PER_PROVIDER)
+        if (currentKey && !preview.some((item) => modelKey(item) === currentKey)) {
+          const selected = group.items.find((item) => modelKey(item) === currentKey)
+          if (selected) preview[preview.length - 1] = selected
+        }
+        return { ...group, total: group.items.length, shown: preview }
+      })
+    }
+    let remaining = store.visibleLimit
+    const windowed: { category: string; items: ModelItem[]; total: number; shown: ModelItem[] }[] = []
+    for (const group of groups()) {
+      if (remaining <= 0) break
+      const shown = group.items.length <= remaining ? group.items : group.items.slice(0, remaining)
+      remaining -= shown.length
+      windowed.push({ ...group, total: group.items.length, shown })
+    }
+    return windowed
+  })
+
+  const visibleModels = createMemo(() => displayGroups().flatMap((group) => group.shown))
+  const hasMoreRows = () => !isOverview() && models().length > store.visibleLimit
+  const keys = createMemo(() => [...visibleModels().map(modelKey), manageKey])
+
   const initialActive = () => {
     const selected = props.current()
     const options = keys()
     if (selected && options.includes(selected)) return selected
     return options[0] ?? ""
   }
-  // Hand each group its share of the row limit, keeping group objects stable so rows don't remount.
-  const budgets = createMemo(() => {
-    let left = store.limit
-    return new Map(
-      groups().map((group) => {
-        const count = Math.max(0, Math.min(group.items.length, left))
-        left -= count
-        return [group, count] as const
-      }),
-    )
-  })
   const activeItem = () =>
     store.active ? contentRef?.querySelector<HTMLElement>(`[data-option-key="${CSS.escape(store.active)}"]`) : undefined
+
   const setOpen = (open: boolean) => {
     if (open) {
       dismiss.allowTriggerRestore()
-      const active = initialActive()
-      setStore({ open: true, active, limit: Math.max(24, models().findIndex((item) => modelKey(item) === active) + 8) })
-      requestAnimationFrame(() => requestAnimationFrame(() => setStore("limit", Infinity)))
-      setTimeout(() =>
-        requestAnimationFrame(() => {
-          searchRef?.focus()
-          activeItem()?.scrollIntoView({ block: "nearest" })
-        }),
-      )
+      setStore({
+        open: true,
+        provider: "all",
+        visibleLimit: INITIAL_VISIBLE_ROWS,
+        active: initialActive(),
+        detail: undefined,
+      })
+      requestAnimationFrame(() => {
+        searchRef?.focus()
+        activeItem()?.scrollIntoView({ block: "nearest" })
+      })
       return
     }
-    setStore({ open: false, search: "", active: "" })
+    setStore({ open: false, search: "", provider: "all", active: "", detail: undefined, visibleLimit: INITIAL_VISIBLE_ROWS })
   }
   const selectModel = (item: ModelItem) => {
     dismiss.preventTriggerRestore()
@@ -365,7 +419,7 @@ function ModelSelectorPopoverV2View(props: {
     dismiss.afterClose(props.onManage)
   }
   const selectActive = () => {
-    const item = models().find((item) => modelKey(item) === store.active)
+    const item = visibleModels().find((item) => modelKey(item) === store.active)
     if (item) {
       selectModel(item)
       return
@@ -381,9 +435,24 @@ function ModelSelectorPopoverV2View(props: {
     queueMicrotask(() => activeItem()?.scrollIntoView({ block: "nearest" }))
   }
   const setSearch = (value: string) => {
-    const first = props.models(value)[0]
-    setStore({ search: value, active: first ? modelKey(first) : manageKey })
+    setStore({ search: value, visibleLimit: INITIAL_VISIBLE_ROWS })
   }
+  const selectProvider = (providerID: string) => {
+    const next = store.provider === providerID ? "all" : providerID
+    void startTransition(() => {
+      setStore({ provider: next, visibleLimit: INITIAL_VISIBLE_ROWS, detail: undefined })
+    })
+    requestAnimationFrame(() => searchRef?.focus())
+  }
+
+  // Keep active highlight synced when filtered results change.
+  createEffect(() => {
+    if (!store.open) return
+    const options = keys()
+    if (options.length === 0) return
+    if (store.active && options.includes(store.active)) return
+    setStore("active", initialActive())
+  })
 
   createEffect(() => {
     if (!store.open) return
@@ -401,14 +470,14 @@ function ModelSelectorPopoverV2View(props: {
       <MenuV2.Portal>
         <MenuV2.Content
           ref={(element: HTMLDivElement) => (contentRef = element)}
-          class="w-[284px] overflow-hidden rounded-lg border-0 glass !p-0 shadow-[var(--v2-elevation-floating)] focus:outline-none"
+          class="w-[320px] overflow-hidden rounded-lg border border-v2-border-border-base bg-v2-background-bg-base !p-0 shadow-lg focus:outline-none"
           onPointerDownOutside={dismiss.preventTriggerRestore}
           onFocusOutside={dismiss.preventTriggerRestore}
           onCloseAutoFocus={dismiss.onCloseAutoFocus}
           onPointerLeave={() => setStore("detail", undefined)}
         >
-          <div class="flex flex-col p-0.5">
-            <div class="flex h-7 items-center gap-2 rounded-sm pl-3 pr-2.5 text-v2-icon-icon-muted">
+          <div class="flex flex-col p-1">
+            <div class="flex h-8 items-center gap-2 rounded-md bg-v2-background-bg-layer-01 px-2.5 text-v2-icon-icon-muted">
               <Icon name="magnifying-glass" size="small" class="shrink-0" />
               <input
                 ref={(el) => (searchRef = el)}
@@ -459,80 +528,143 @@ function ModelSelectorPopoverV2View(props: {
                 </button>
               </Show>
             </div>
+            <Show when={props.providers().length > 1}>
+              <div class="mt-1 flex items-center gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <button
+                  type="button"
+                  class="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-2 text-[11.5px] font-medium transition-colors"
+                  classList={{
+                    "border-v2-border-border-strong bg-v2-background-bg-layer-02 text-v2-text-text-base":
+                      store.provider === "all",
+                    "border-transparent bg-transparent text-v2-text-text-muted hover:bg-v2-background-bg-layer-01 hover:text-v2-text-text-base":
+                      store.provider !== "all",
+                  }}
+                  onPointerDown={(event) => event.preventDefault()}
+                  onClick={() => selectProvider("all")}
+                >
+                  All
+                </button>
+                <For each={props.providers()}>
+                  {(provider) => (
+                    <button
+                      type="button"
+                      class="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium transition-colors"
+                      classList={{
+                        "border-v2-border-border-strong bg-v2-background-bg-layer-02 text-v2-text-text-base":
+                          store.provider === provider.id,
+                        "border-transparent bg-transparent text-v2-text-text-muted hover:bg-v2-background-bg-layer-01 hover:text-v2-text-text-base":
+                          store.provider !== provider.id,
+                      }}
+                      onPointerDown={(event) => event.preventDefault()}
+                      onClick={() => selectProvider(provider.id)}
+                    >
+                      <ProviderIcon id={provider.id} class="size-3 shrink-0" />
+                      <span class="max-w-24 truncate">{provider.name}</span>
+                      <span class="tabular-nums text-[10.5px] text-v2-text-text-faint">{provider.count}</span>
+                    </button>
+                  )}
+                </For>
+              </div>
+            </Show>
           </div>
           <div class="h-px bg-v2-border-border-muted" />
           <ScrollView
             data-slot="model-selector-scroll"
-            class="max-h-[220px] min-h-0"
-            onScroll={() => setStore("detail", undefined)}
+            class="max-h-[300px] min-h-0"
+            onScroll={(event) => {
+              setStore("detail", undefined)
+              const el = event.currentTarget
+              if (hasMoreRows() && el.scrollTop + el.clientHeight >= el.scrollHeight - 120) {
+                setStore("visibleLimit", (limit) => limit + PAGE_VISIBLE_ROWS)
+              }
+            }}
           >
-            <div class="flex flex-col p-0.5 pt-0">
+            <div class="flex flex-col p-1 pt-0">
               <Show
-                when={models().length > 0}
+                when={displayGroups().length > 0}
                 fallback={
                   <div class="flex h-12 items-center px-3 text-[13px] font-[440] leading-5 tracking-[-0.04px] text-v2-text-text-faint">
                     {language.t("dialog.model.empty")}
                   </div>
                 }
               >
-                <For each={groups()}>
+                <For each={displayGroups()}>
                   {(group) => (
-                    <Show when={(budgets().get(group) ?? 0) > 0}>
-                      <MenuV2.Group>
-                        <MenuV2.GroupLabel class="sticky top-0 z-10 gap-2 glass-strong px-3">
-                          <ProviderIcon id={group.category} class="size-3.5" />
-                          <span class="min-w-0 truncate">{group.items[0].provider.name}</span>
-                        </MenuV2.GroupLabel>
-                        <MenuV2.RadioGroup value={props.current()}>
-                          <For each={group.items.slice(0, budgets().get(group) ?? 0)}>
-                            {(item) => (
-                              <MenuV2.RadioItem
-                                value={modelKey(item)}
-                                data-option-key={modelKey(item)}
-                                data-selected-model={props.current() === modelKey(item) ? true : undefined}
-                                class="scroll-my-6 w-full"
-                                classList={{
-                                  "!bg-[var(--v2-glass-surface-hover)]":
-                                    store.active === modelKey(item) && props.current() !== modelKey(item),
-                                }}
-                                onMouseEnter={(event: MouseEvent & { currentTarget: HTMLElement }) => {
-                                  const row = event.currentTarget.getBoundingClientRect()
-                                  const menu = contentRef?.getBoundingClientRect()
-                                  setStore({
-                                    active: modelKey(item),
-                                    detail: menu && { key: modelKey(item), top: row.top, left: menu.right + 6 },
-                                  })
-                                  setTimeout(() => searchRef?.focus())
-                                }}
-                                onSelect={() => selectModel(item)}
-                              >
-                                <ModelLabel model={item} />
-                                <Show when={isFree(item.cost)}>
-                                  <TagV2 class="shrink-0">{language.t("model.tag.free")}</TagV2>
-                                </Show>
-                                <Show when={item.latest}>
-                                  <TagV2 class="shrink-0">{language.t("model.tag.latest")}</TagV2>
-                                </Show>
-                              </MenuV2.RadioItem>
-                            )}
-                          </For>
-                        </MenuV2.RadioGroup>
-                      </MenuV2.Group>
-                    </Show>
+                    <MenuV2.Group>
+                      <MenuV2.GroupLabel class="sticky top-0 z-10 flex items-center gap-2 bg-v2-background-bg-base px-2.5 py-1.5">
+                        <ProviderIcon id={group.category} class="size-3.5 shrink-0" />
+                        <span class="min-w-0 flex-1 truncate">{group.items[0].provider.name}</span>
+                        <span class="shrink-0 text-[11px] font-normal tabular-nums text-v2-text-text-faint">
+                          {group.total}
+                        </span>
+                      </MenuV2.GroupLabel>
+                      <MenuV2.RadioGroup value={props.current()}>
+                        <For each={group.shown}>
+                          {(item) => (
+                            <MenuV2.RadioItem
+                              value={modelKey(item)}
+                              data-option-key={modelKey(item)}
+                              data-selected-model={props.current() === modelKey(item) ? true : undefined}
+                              style={{ "content-visibility": "auto", "contain-intrinsic-size": "auto 30px" }}
+                              class="scroll-my-6 w-full"
+                              classList={{
+                                "!bg-[var(--v2-glass-surface-hover)]":
+                                  store.active === modelKey(item) && props.current() !== modelKey(item),
+                              }}
+                              onMouseEnter={(event: MouseEvent & { currentTarget: HTMLElement }) => {
+                                const row = event.currentTarget.getBoundingClientRect()
+                                const menu = contentRef?.getBoundingClientRect()
+                                setStore({
+                                  active: modelKey(item),
+                                  detail: menu && { key: modelKey(item), top: row.top, left: menu.right + 6 },
+                                })
+                              }}
+                              onSelect={() => selectModel(item)}
+                            >
+                              <ModelLabel model={item} />
+                              <Show when={isFree(item.cost)}>
+                                <TagV2 class="shrink-0">{language.t("model.tag.free")}</TagV2>
+                              </Show>
+                              <Show when={item.latest}>
+                                <TagV2 class="shrink-0">{language.t("model.tag.latest")}</TagV2>
+                              </Show>
+                            </MenuV2.RadioItem>
+                          )}
+                        </For>
+                      </MenuV2.RadioGroup>
+                      <Show when={isOverview() && group.total > group.shown.length}>
+                        <button
+                          type="button"
+                          class="mt-0.5 flex h-7 w-full items-center justify-between rounded-md px-2.5 text-[11.5px] font-medium text-v2-text-text-muted transition-colors hover:bg-v2-background-bg-layer-01 hover:text-v2-text-text-base"
+                          onPointerDown={(event) => event.preventDefault()}
+                          onClick={() => selectProvider(group.category)}
+                        >
+                          <span>Show all {group.total} models</span>
+                          <Icon name="chevron-right" size="small" class="size-3 text-v2-text-text-faint" />
+                        </button>
+                      </Show>
+                    </MenuV2.Group>
                   )}
                 </For>
+                <Show when={hasMoreRows()}>
+                  <button
+                    type="button"
+                    class="mt-1 flex h-7 w-full items-center justify-center rounded-md border border-v2-border-border-muted bg-v2-background-bg-layer-01 text-[11.5px] font-medium text-v2-text-text-muted transition-colors hover:border-v2-border-border-base hover:text-v2-text-text-base"
+                    onPointerDown={(event) => event.preventDefault()}
+                    onClick={() => setStore("visibleLimit", (limit) => limit + PAGE_VISIBLE_ROWS)}
+                  >
+                    Show more ({models().length - store.visibleLimit} remaining)
+                  </button>
+                </Show>
               </Show>
             </div>
           </ScrollView>
           <div class="h-px bg-v2-border-border-muted" />
-          <div class="flex flex-col p-0.5">
+          <div class="flex flex-col p-1">
             <MenuV2.Item
               data-option-key={manageKey}
               classList={{ "!bg-[var(--v2-glass-surface-hover)]": store.active === manageKey }}
-              onMouseEnter={() => {
-                setStore({ active: manageKey, detail: undefined })
-                setTimeout(() => searchRef?.focus())
-              }}
+              onMouseEnter={() => setStore({ active: manageKey, detail: undefined })}
               onSelect={manage}
             >
               <Icon name="outline-sliders" size="small" />
@@ -544,7 +676,7 @@ function ModelSelectorPopoverV2View(props: {
       {/* One shared detail panel instead of a tooltip per row keeps opening the menu cheap. */}
       <Show when={store.open && store.detail}>
         {(detail) => (
-          <Show when={models().find((item) => modelKey(item) === detail().key)}>
+          <Show when={visibleModels().find((item) => modelKey(item) === detail().key)}>
             {(item) => (
               <Portal>
                 <div

@@ -135,22 +135,25 @@ export namespace Timeline {
         assistantPartRefs.some(
           (ref) => ref.part.type === "tool" && ["pending", "running"].includes(ref.part.state.status),
         ))
-    // Keep live tool rows mounted as calls arrive. Grouping the second call would replace the first row mid-stream.
+    // Keep live tool rows mounted & index-stable as calls arrive so the virtualizer never jumps mid-stream.
+    // Once the turn settles, all intermediate tools and thinking fold cleanly into one collapsible WorkSummary.
     const grouping = running ? { tool: isGroupedTool, min: Number.POSITIVE_INFINITY } : toolRuns
-    // Once a turn settles with a closing answer, every step before that answer folds under "Worked for …".
-    // Turns that end on a tool call, an error or an interruption stay unfolded so the last step stays visible.
     const settled = !running && !interrupted && !error
     const answerStart = assistantPartRefs.findLastIndex((ref) => ref.part.type !== "text") + 1
     const answered = answerStart > 0 && answerStart < assistantPartRefs.length
-    // A single step (such as a user-run shell command) reads better as its own row than behind a fold.
+    const hasWorkStep = assistantPartRefs
+      .slice(0, answerStart)
+      .some((ref) => ref.part.type === "tool" || ref.part.type === "reasoning")
     const workRefs =
-      settled && answered && answerStart > 1 && assistantPartRefs.some((ref) => ref.part.type === "tool")
+      settled && answered && hasWorkStep && (answerStart > 1 || assistantPartRefs[0]?.part.type === "reasoning")
         ? answerStart
-        : 0
+        : settled && !answered && assistantPartRefs.length >= 5
+          ? assistantPartRefs.length - 2
+          : 0
     const assistantItems =
       workRefs > 0
         ? [
-            { type: "work" as const, groups: groupParts(assistantPartRefs.slice(0, workRefs), grouping) },
+            { type: "work" as const, groups: groupParts(assistantPartRefs.slice(0, workRefs), toolRuns) },
             ...groupParts(assistantPartRefs.slice(workRefs), grouping).map((group) => ({
               type: "part" as const,
               group,

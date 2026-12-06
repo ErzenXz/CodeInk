@@ -103,7 +103,7 @@ function ShellSubmessage(props: { text: string; animate?: boolean }) {
         animate(widthRef, { width: "auto" }, { type: "spring", visualDuration: 0.25, bounce: 0 })
       }
       if (valueRef) {
-        animate(valueRef, { opacity: 1, filter: "blur(0px)" }, { duration: 0.32, ease: [0.16, 1, 0.3, 1] })
+        animate(valueRef, { opacity: 1 }, { duration: 0.24, ease: [0.16, 1, 0.3, 1] })
       }
     })
   })
@@ -115,7 +115,7 @@ function ShellSubmessage(props: { text: string; animate?: boolean }) {
           <span
             ref={valueRef}
             data-slot="shell-submessage-value"
-            style={props.animate ? { opacity: 0, filter: "blur(2px)" } : undefined}
+            style={props.animate ? { opacity: 0 } : undefined}
           >
             {props.text}
           </span>
@@ -252,24 +252,41 @@ export const PART_MAPPING: Record<string, PartComponent | undefined> = {}
 
 function createFrameValue(getValue: () => string, live?: () => boolean) {
   const [value, setValue] = createSignal(getValue())
+  let timer: ReturnType<typeof setTimeout> | undefined
   let frame: number | undefined
+  let lastPaint = 0
+
+  const flush = () => {
+    timer = undefined
+    frame = requestAnimationFrame(() => {
+      frame = undefined
+      lastPaint = performance.now()
+      setValue(getValue())
+    })
+  }
 
   createEffect(() => {
     const text = getValue()
     if (!live?.()) {
+      if (timer !== undefined) clearTimeout(timer)
       if (frame !== undefined) cancelAnimationFrame(frame)
+      timer = undefined
       frame = undefined
       setValue(text)
       return
     }
-    if (frame !== undefined) return
-    frame = requestAnimationFrame(() => {
-      frame = undefined
-      setValue(getValue())
-    })
+    if (timer !== undefined || frame !== undefined) return
+    const elapsed = performance.now() - lastPaint
+    // Pace fast token bursts to a steady ~25fps cadence so markdown parsing & morphdom never race or stutter.
+    if (elapsed >= 40) {
+      flush()
+      return
+    }
+    timer = setTimeout(flush, 40 - elapsed)
   })
 
   onCleanup(() => {
+    if (timer !== undefined) clearTimeout(timer)
     if (frame !== undefined) cancelAnimationFrame(frame)
   })
 
@@ -1801,11 +1818,82 @@ PART_MAPPING["reasoning"] = function ReasoningPartDisplay(props) {
     () => props.message.role === "assistant" && typeof (props.message as AssistantMessage).time.completed !== "number",
   )
   const text = () => readPartText(data.store.part_text_accum_delta, part())
+  const [expanded, setExpanded] = createSignal(false)
+  const [mounted, setMounted] = createSignal(false)
+  let closeTimer: ReturnType<typeof setTimeout> | undefined
+
+  const toggle = () => {
+    clearTimeout(closeTimer)
+    const next = !expanded()
+    if (next) {
+      setMounted(true)
+      requestAnimationFrame(() => {
+        setExpanded(true)
+        props.onContentRendered?.()
+      })
+      return
+    }
+    setExpanded(false)
+    props.onContentRendered?.()
+    closeTimer = setTimeout(() => {
+      setMounted(false)
+      props.onContentRendered?.()
+    }, 240)
+  }
+
+  onCleanup(() => clearTimeout(closeTimer))
+
+  const preview = createMemo(() => {
+    const raw = text().trim()
+    if (!raw) return ""
+    const heading = /^\*\*([^*\n]+)\*\*/m.exec(raw)?.[1]?.trim()
+    if (heading) return heading
+    const firstLine = raw.split(/\r?\n/).find((line) => line.trim().length > 0)?.trim() ?? ""
+    return firstLine.replace(/^#+\s*/, "").slice(0, 90)
+  })
 
   return (
     <Show when={text()}>
-      <div data-component="reasoning-part" data-timeline-part-id={part().id}>
-        <StreamingMarkdown text={text()} cacheKey={part().id} streaming={streaming()} />
+      <div data-component="reasoning-part" data-timeline-part-id={part().id} class="my-1">
+        <button
+          type="button"
+          class="group flex w-full items-center gap-1.5 rounded-md py-1 text-left text-[12px] text-v2-text-text-faint transition-colors duration-150 hover:text-v2-text-text-muted"
+          aria-expanded={expanded()}
+          onClick={toggle}
+        >
+          <span
+            class="inline-block size-1.5 shrink-0 rounded-full"
+            classList={{
+              "bg-v2-text-text-muted animate-pulse": streaming(),
+              "bg-v2-border-border-strong": !streaming(),
+            }}
+          />
+          <span class="shrink-0 font-medium">{streaming() ? "Thinking" : "Thought"}</span>
+          <Show when={!expanded() && preview()}>
+            <span class="min-w-0 flex-1 truncate opacity-75">· {preview()}</span>
+          </Show>
+          <span
+            class="ml-auto shrink-0 text-[10px] opacity-60 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            classList={{ "rotate-90": expanded() }}
+          >
+            ▸
+          </span>
+        </button>
+        <div
+          class="grid transition-[grid-template-rows,opacity,transform] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+          classList={{
+            "grid-rows-[1fr] opacity-100 translate-y-0": expanded(),
+            "grid-rows-[0fr] opacity-0 -translate-y-0.5": !expanded(),
+          }}
+        >
+          <div class="overflow-hidden">
+            <Show when={mounted()}>
+              <div class="mt-1 border-l border-v2-border-border-muted pl-3 pb-1 text-[12.5px] text-v2-text-text-muted">
+                <StreamingMarkdown text={text()} cacheKey={part().id} streaming={streaming()} />
+              </div>
+            </Show>
+          </div>
+        </div>
       </div>
     </Show>
   )

@@ -6,11 +6,9 @@
   z-index: 50;
   min-width: 200px;
   max-width: 320px;
-  border-radius: var(--radius-xl);
+  border-radius: 8px;
   background-color: var(--v2-glass-surface);
-  -webkit-backdrop-filter: var(--v2-glass-filter);
-  backdrop-filter: var(--v2-glass-filter);
-  border: none;
+  border: 1px solid var(--v2-border-border-base);
   box-shadow: var(--v2-glass-shadow-floating);
 
   transform-origin: var(--kb-popover-content-transform-origin);

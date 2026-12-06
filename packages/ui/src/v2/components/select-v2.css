@@ -14,10 +14,9 @@
   z-index: 60;
   pointer-events: auto;
   background: var(--v2-glass-surface);
-  -webkit-backdrop-filter: var(--v2-glass-filter);
-  backdrop-filter: var(--v2-glass-filter);
+  border: 1px solid var(--v2-border-border-base);
   box-shadow: var(--v2-glass-shadow-floating);
-  border-radius: var(--radius-lg);
+  border-radius: 8px;
   transform-origin: top center;
   animation: select-v2-content-in 120ms ease-out;
 }

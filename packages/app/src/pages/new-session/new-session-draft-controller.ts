@@ -33,6 +33,21 @@ export function createNewSessionDraftController(workspace: { worktree: () => str
     model,
   })
   const projectControls = createPromptProjectControls()
+  // Automatically bind the draft to the first available project (e.g. Default Project) when none is selected yet.
+  createEffect(() => {
+    const controlsValue = projectControls()
+    if (controlsValue.available.length === 0) return
+    const directory = pathKey(sdk().directory)
+    const matched = controlsValue.available.some(
+      (project) =>
+        (!project.server || project.server.key === controlsValue.server) &&
+        (pathKey(project.worktree) === directory || project.sandboxes?.some((sandbox) => pathKey(sandbox) === directory)),
+    )
+    if (matched) return
+    const first = controlsValue.available[0]
+    if (!first) return
+    untrack(() => controlsValue.select(first.worktree, first.server?.key))
+  })
   const input = usePromptInputV2Controller({
     get controls() {
       return controls()

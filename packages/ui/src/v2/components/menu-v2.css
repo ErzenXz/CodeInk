@@ -14,10 +14,9 @@
   pointer-events: auto;
 
   background: var(--v2-glass-surface);
-  -webkit-backdrop-filter: var(--v2-glass-filter);
-  backdrop-filter: var(--v2-glass-filter);
+  border: 1px solid var(--v2-border-border-base);
   box-shadow: var(--v2-glass-shadow-floating);
-  border-radius: var(--radius-lg);
+  border-radius: 8px;
 
   outline: none;
 
@@ -55,7 +54,7 @@
   height: 28px;
   padding: 0 12px;
   background: transparent;
-  border-radius: var(--radius-sm);
+  border-radius: 5px;
   outline: none;
   cursor: pointer;
   user-select: none;

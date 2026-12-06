@@ -11,7 +11,7 @@ import type { State, Session } from "../shared/types"
 export const agentSchema = z.object({
   id: z.string().min(1).max(100),
   name: z.string().trim().min(1).max(100),
-  protocol: z.enum(["codex", "claude", "opencode", "pi", "acp", "codeink"]),
+  protocol: z.enum(["codex", "claude", "opencode", "pi", "acp"]),
   command: z.string().trim().min(1).max(4096),
   args: z.array(z.string().max(4096)).max(50),
 })
@@ -102,7 +102,7 @@ type Entry = { history?: History; messages?: Session["messages"]; cleanHash?: st
 const historyHash = (source: string) => createHash("sha256").update(source).digest("hex")
 
 export class WorkspaceStore {
-  state: State = { agents: structuredClone(defaults), projects: [], sessions: [], selectedAgent: "codex" }
+  state: State = { agents: structuredClone(defaults), projects: [], sessions: [], selectedAgent: "piko" }
   private writing: Promise<void> = Promise.resolve()
   private scheduled?: Promise<void>
   private entries = new WeakMap<Session, Entry>()
@@ -118,7 +118,38 @@ export class WorkspaceStore {
     })
     if (!source) return
     // Preserve an unreadable store for recovery instead of silently overwriting it.
-    const stored = stateSchema.parse(JSON.parse(source))
+    const raw = JSON.parse(source) as Record<string, unknown>
+    let legacyMigrated = false
+    if (Array.isArray(raw.agents)) {
+      const migrated = raw.agents
+        .filter((item) => {
+          if (!item || typeof item !== "object") return true
+          const record = item as Record<string, unknown>
+          return record.protocol !== "codeink" && record.id !== "codeink"
+        })
+        .map((item) => {
+          if (!item || typeof item !== "object") return item
+          const record = item as Record<string, unknown>
+          if (
+            record.id === "opencode" &&
+            record.protocol === "opencode" &&
+            record.command === "opencode" &&
+            Array.isArray(record.args) &&
+            record.args.length === 0
+          ) {
+            legacyMigrated = true
+            return { ...record, protocol: "acp", args: ["acp"] }
+          }
+          return item
+        })
+      if (migrated.length !== raw.agents.length) legacyMigrated = true
+      if (legacyMigrated) raw.agents = migrated
+    }
+    if (raw.selectedAgent === "codeink") {
+      raw.selectedAgent = "piko"
+      legacyMigrated = true
+    }
+    const stored = stateSchema.parse(raw)
     await Promise.all(
       stored.sessions.flatMap((session) => (session.history ? [access(this.historyPath(session.history.hash))] : [])),
     )
@@ -142,42 +173,44 @@ export class WorkspaceStore {
       }),
     }
     // Migrate once, keeping the original file intact as an explicit recovery copy.
-    if (this.migrating || stored.sessions.some((session) => session.status === "running")) await this.save()
+    if (this.migrating || legacyMigrated || stored.sessions.some((session) => session.status === "running"))
+      await this.save()
   }
 
   save() {
     if (this.scheduled) return this.scheduled
     this.scheduled = Promise.resolve().then(() => {
       this.scheduled = undefined
-      // Capture before yielding: subsequent mutations belong to the next save.
-      const snapshots = this.state.sessions.map((session) => {
-        const entry = this.entries.get(session) ?? this.bind(session, { messages: session.messages })
-        const source = entry.messages ? JSON.stringify(entry.messages) : undefined
-        const history =
-          source !== undefined
-            ? { hash: historyHash(source), bytes: Buffer.byteLength(source), summary: sessionSummary(session) }
-            : entry.history!
-        // Enumerating values/spreading the Session would hydrate its lazy messages getter.
-        const metadata = Object.fromEntries(
-          Object.keys(session)
-            .filter((key) => key !== "messages")
-            .map((key) => [key, session[key as keyof Session]]),
-        )
-        return { session, entry, source, history, metadata }
-      })
-      const source = JSON.stringify({
-        ...this.state,
-        version: 2,
-        sessions: snapshots.map((snapshot) => ({
-          ...snapshot.metadata,
-          history: snapshot.history,
-        })),
-      })
       const created = new Set<string>()
       const temporaryFiles = new Set<string>()
       const next = this.writing
         .catch(() => {})
         .then(async () => {
+          // Capture inside the serialized write queue so concurrent saves across multiple
+          // sessions never snapshot stale entry.history hashes after an earlier trim().
+          const snapshots = this.state.sessions.map((session) => {
+            const entry = this.entries.get(session) ?? this.bind(session, { messages: session.messages })
+            const source = entry.messages ? JSON.stringify(entry.messages) : undefined
+            const history =
+              source !== undefined
+                ? { hash: historyHash(source), bytes: Buffer.byteLength(source), summary: sessionSummary(session) }
+                : entry.history!
+            // Enumerating values/spreading the Session would hydrate its lazy messages getter.
+            const metadata = Object.fromEntries(
+              Object.keys(session)
+                .filter((key) => key !== "messages")
+                .map((key) => [key, session[key as keyof Session]]),
+            )
+            return { session, entry, source, history, metadata }
+          })
+          const source = JSON.stringify({
+            ...this.state,
+            version: 2,
+            sessions: snapshots.map((snapshot) => ({
+              ...snapshot.metadata,
+              history: snapshot.history,
+            })),
+          })
           await mkdir(dirname(this.path), { recursive: true })
           await mkdir(this.path + ".history", { recursive: true, mode: 0o700 })
           if (this.migrating) {

@@ -112,10 +112,9 @@ export function PromptInputV2(props: PromptInputV2Props) {
       <form
         data-component="prompt-input-v2"
         data-dock-border-underlay={props.borderUnderlay ? "v2" : undefined}
-        class="group/prompt-input relative min-h-[112px] w-full overflow-clip rounded-2xl bg-v2-background-bg-base"
+        class="group/prompt-input relative w-full overflow-clip rounded-[14px] border border-v2-border-border-muted bg-v2-background-bg-layer-01 transition-colors focus-within:border-v2-border-border-strong"
         classList={{
-          "shadow-[var(--v2-elevation-raised)]": !props.borderUnderlay,
-          "border border-v2-icon-icon-info border-dashed": state.drag === "active",
+          "border-v2-icon-icon-info border-dashed": state.drag === "active",
         }}
         onSubmit={(event) => {
           event.preventDefault()
@@ -127,8 +126,9 @@ export function PromptInputV2(props: PromptInputV2Props) {
         onDrop={props.controller.onDrop}
       >
         <Show when={state.drag === "active"}>
-          <div class="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-2xl bg-v2-background-bg-base/90 text-v2-text-text-base">
-            {i18n.t("ui.promptInput.dropFiles")}
+          <div class="pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-2 rounded-[14px] bg-v2-background-bg-layer-01/95 text-[13px] font-medium text-v2-text-text-base">
+            <IconV2 name="plus" size="small" class="text-v2-icon-icon-muted" />
+            <span>{i18n.t("ui.promptInput.dropFiles")}</span>
           </div>
         </Show>
 
@@ -145,65 +145,8 @@ export function PromptInputV2(props: PromptInputV2Props) {
           />
         </Show>
 
-        <div class="relative min-h-[76px]">
-          <div
-            ref={(element) => {
-              editor = element
-              props.controller.setEditor(element)
-              renderPromptInputV2Editor(element, props.controller.parts())
-            }}
-            data-component="prompt-input"
-            role="textbox"
-            aria-multiline="true"
-            aria-label={i18n.t("ui.promptInput.label")}
-            contenteditable={!props.disabled && !props.readOnly}
-            autocapitalize={state.mode === "normal" ? "sentences" : "off"}
-            autocorrect={state.mode === "normal" ? "on" : "off"}
-            spellcheck={state.mode === "normal"}
-            // @ts-expect-error
-            autocomplete="off"
-            class="relative z-10 block min-h-[76px] max-h-[200px] w-full overflow-y-auto whitespace-pre-wrap bg-transparent px-4 pt-4 pb-2 text-[13px] font-[440] leading-5 text-v2-text-text-base focus:outline-none empty:before:content-['\200B'] [&_[data-mention=file]]:text-syntax-property [&_[data-mention=agent]]:text-syntax-type [&_[data-mention=reference]]:text-syntax-keyword"
-            classList={{ "font-mono!": state.mode === "shell", "opacity-50": props.disabled }}
-            onInput={(event) => {
-              const cursor = promptInputV2Cursor(event.currentTarget)
-              const prompt = parsePromptInputV2Editor(event.currentTarget)
-              const images = props.controller.parts().filter((part) => part.type === "image")
-              localInput = true
-              props.controller.onInput(prompt.map((part) => part.content).join(""), [...prompt, ...images], cursor)
-            }}
-            onKeyDown={(event) => {
-              if (props.controller.onKeyDown(event)) return
-              if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-                event.preventDefault()
-                if (event.repeat) return
-                props.controller.submit()
-              }
-            }}
-            onKeyUp={updateCursor}
-            onPointerUp={updateCursor}
-            onPaste={props.controller.onPaste}
-            onFocus={() => props.controller.dispatch({ type: "focus.editor" })}
-          />
-          <Show when={!props.controller.value()}>
-            <div
-              class="pointer-events-none absolute inset-x-0 top-0 px-4 pt-4 text-[13px] font-[440] leading-5 text-v2-text-text-faint"
-              classList={{ "font-mono!": state.mode === "shell" }}
-            >
-              {view.placeholder?.() ??
-                (state.mode === "shell"
-                  ? i18n.t("ui.promptInput.placeholder.shell")
-                  : i18n.t("ui.promptInput.placeholder.normal", { slash: "/", at: "@" }))}
-            </div>
-          </Show>
-        </div>
-
-        <div class="flex h-11 items-center px-2">
-          <div
-            class="flex min-w-0 flex-1 items-center gap-1"
-            aria-hidden={state.mode === "shell"}
-            inert={state.mode === "shell" ? true : undefined}
-            style={buttons()}
-          >
+        <div class="flex min-h-[44px] items-end gap-1.5 px-2 py-1.5">
+          <div class="flex shrink-0 items-center pb-0.5">
             <PromptInputV2AddMenu
               disabled={state.mode === "shell"}
               title={i18n.t("ui.promptInput.add")}
@@ -218,56 +161,119 @@ export function PromptInputV2(props: PromptInputV2Props) {
               onContext={props.controller.openContext}
               onShell={props.controller.openShell}
             />
-            <Show when={view.agent} keyed>
+          </div>
+
+          <div class="relative min-w-0 flex-1">
+            <div
+              ref={(element) => {
+                editor = element
+                props.controller.setEditor(element)
+                renderPromptInputV2Editor(element, props.controller.parts())
+              }}
+              data-component="prompt-input"
+              role="textbox"
+              aria-multiline="true"
+              aria-label={i18n.t("ui.promptInput.label")}
+              contenteditable={!props.disabled && !props.readOnly}
+              autocapitalize={state.mode === "normal" ? "sentences" : "off"}
+              autocorrect={state.mode === "normal" ? "on" : "off"}
+              spellcheck={state.mode === "normal"}
+              // @ts-expect-error
+              autocomplete="off"
+              class="relative z-10 block min-h-[30px] max-h-[200px] w-full overflow-y-auto whitespace-pre-wrap bg-transparent px-1 py-[5px] text-[13.5px] font-[440] leading-5 text-v2-text-text-base focus:outline-none empty:before:content-['\200B'] [&_[data-mention=file]]:text-syntax-property [&_[data-mention=agent]]:text-syntax-type [&_[data-mention=reference]]:text-syntax-keyword"
+              classList={{ "font-mono!": state.mode === "shell", "opacity-50": props.disabled }}
+              onInput={(event) => {
+                const cursor = promptInputV2Cursor(event.currentTarget)
+                const prompt = parsePromptInputV2Editor(event.currentTarget)
+                const images = props.controller.parts().filter((part) => part.type === "image")
+                localInput = true
+                props.controller.onInput(prompt.map((part) => part.content).join(""), [...prompt, ...images], cursor)
+              }}
+              onKeyDown={(event) => {
+                if (props.controller.onKeyDown(event)) return
+                if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+                  event.preventDefault()
+                  if (event.repeat) return
+                  props.controller.submit()
+                }
+              }}
+              onKeyUp={updateCursor}
+              onPointerUp={updateCursor}
+              onPaste={props.controller.onPaste}
+              onFocus={() => props.controller.dispatch({ type: "focus.editor" })}
+            />
+            <Show when={!props.controller.value()}>
+              <div
+                class="pointer-events-none absolute inset-x-0 top-0 truncate px-1 py-[5px] text-[13.5px] font-[440] leading-5 text-v2-text-text-faint"
+                classList={{ "font-mono!": state.mode === "shell" }}
+              >
+                {view.placeholder?.() ??
+                  (state.mode === "shell"
+                    ? i18n.t("ui.promptInput.placeholder.shell")
+                    : i18n.t("ui.promptInput.placeholder.normal", { slash: "/", at: "@" }))}
+              </div>
+            </Show>
+          </div>
+
+          <div class="flex shrink-0 items-center pb-0.5">
+            <PromptInputV2SubmitButton
+              mode={state.mode}
+              stopping={view.submit.stopping()}
+              disabled={!props.controller.canSubmit()}
+              sendLabel={view.submit.label?.() ?? i18n.t("ui.promptInput.send")}
+              stopLabel={i18n.t("ui.promptInput.stop")}
+              onSubmit={props.controller.submit}
+              onStop={props.controller.stop}
+            />
+          </div>
+        </div>
+      </form>
+
+      <div
+        class="flex min-h-7 items-center justify-end gap-1 px-1 pt-1.5 text-[12px]"
+        aria-hidden={state.mode === "shell"}
+        inert={state.mode === "shell" ? true : undefined}
+        style={buttons()}
+      >
+        <Show when={view.agent} keyed>
+          {(control) => (
+            <PromptInputV2ConfiguredSelect
+              title={i18n.t("ui.promptInput.chooseAgent")}
+              keybind={["Mod", "."]}
+              control={control}
+            />
+          )}
+        </Show>
+        <Show
+          when={props.modelControl}
+          fallback={
+            <Show when={view.model} keyed>
               {(control) => (
                 <PromptInputV2ConfiguredSelect
-                  title={i18n.t("ui.promptInput.chooseAgent")}
-                  keybind={["Mod", "."]}
+                  title={i18n.t("ui.promptInput.chooseModel")}
+                  keybind={["Mod", "M"]}
                   control={control}
+                  model
                 />
               )}
             </Show>
-            <Show
-              when={props.modelControl}
-              fallback={
-                <Show when={view.model} keyed>
-                  {(control) => (
-                    <PromptInputV2ConfiguredSelect
-                      title={i18n.t("ui.promptInput.chooseModel")}
-                      keybind={["Mod", "M"]}
-                      control={control}
-                      model
-                    />
-                  )}
-                </Show>
-              }
-            >
-              {props.modelControl}
+          }
+        >
+          {props.modelControl}
+        </Show>
+        <Show when={(props.variantControlVisible ?? true) && view.variant} keyed>
+          {(control) => (
+            <Show when={control.options().length > 1}>
+              <PromptInputV2ConfiguredSelect
+                title={i18n.t("ui.promptInput.chooseVariant")}
+                keybind={["Shift", "Mod", "D"]}
+                control={control}
+              />
             </Show>
-            <Show when={(props.variantControlVisible ?? true) && view.variant} keyed>
-              {(control) => (
-                <Show when={control.options().length > 1}>
-                  <PromptInputV2ConfiguredSelect
-                    title={i18n.t("ui.promptInput.chooseVariant")}
-                    keybind={["Shift", "Mod", "D"]}
-                    control={control}
-                  />
-                </Show>
-              )}
-            </Show>
-            {props.accessControl}
-          </div>
-          <PromptInputV2SubmitButton
-            mode={state.mode}
-            stopping={view.submit.stopping()}
-            disabled={!props.controller.canSubmit()}
-            sendLabel={view.submit.label?.() ?? i18n.t("ui.promptInput.send")}
-            stopLabel={i18n.t("ui.promptInput.stop")}
-            onSubmit={props.controller.submit}
-            onStop={props.controller.stop}
-          />
-        </div>
-      </form>
+          )}
+        </Show>
+        {props.accessControl}
+      </div>
     </div>
   )
 }
@@ -394,7 +400,7 @@ export function PromptInputV2Attachments(props: {
       <div data-component="prompt-input-v2-attachments" data-slot="prompt-attachments" class="relative">
         <div
           data-slot="prompt-attachments-scroll"
-          class="flex flex-nowrap gap-2 overflow-x-auto no-scrollbar px-2 pt-2 pb-1"
+          class="flex flex-nowrap gap-2 overflow-x-auto no-scrollbar px-3 pt-2.5 pb-0.5"
         >
           <For each={props.comments ?? []}>
             {(comment) => (
@@ -439,19 +445,19 @@ export function PromptInputV2Attachments(props: {
                     <img
                       src={attachment.blob.url}
                       alt={attachment.filename}
-                      class="w-[58px] h-[46px] rounded-md object-cover"
+                      class="size-12 cursor-pointer rounded-[10px] object-cover transition-transform duration-150 hover:scale-[1.03]"
                       onClick={() => props.onAttachmentClick?.(attachment)}
                     />
-                    <div class="absolute inset-0 rounded-md shadow-[inset_0_0_0_0.5px_var(--v2-border-border-base)] pointer-events-none" />
+                    <div class="pointer-events-none absolute inset-0 rounded-[10px] shadow-[inset_0_0_0_1px_var(--v2-border-border-base)]" />
                   </Show>
                 </TooltipV2>
                 <button
                   type="button"
                   onClick={() => props.onAttachmentRemove(attachment)}
-                  class="absolute -top-1 -end-1 size-4 rounded-full bg-v2-icon-icon-muted outline-solid outline-1 outline-v2-icon-icon-contrast flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                  class="absolute -top-1 -end-1 flex size-4 items-center justify-center rounded-full bg-v2-background-bg-inverse text-v2-icon-icon-inverse shadow-sm opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
                   aria-label={props.removeLabel}
                 >
-                  <IconV2 name="outline-xmark" class="text-v2-icon-icon-contrast" />
+                  <IconV2 name="outline-xmark" class="size-2.5 text-v2-icon-icon-inverse" />
                 </button>
               </div>
             )}
@@ -459,11 +465,11 @@ export function PromptInputV2Attachments(props: {
         </div>
         <div
           data-slot="prompt-attachments-fade-left"
-          class="pointer-events-none absolute inset-y-0 start-0 z-10 w-6 bg-[linear-gradient(to_right,var(--v2-background-bg-base),transparent)] rtl:bg-[linear-gradient(to_left,var(--v2-background-bg-base),transparent)]"
+          class="pointer-events-none absolute inset-y-0 start-0 z-10 w-6 bg-[linear-gradient(to_right,var(--v2-background-bg-layer-01),transparent)] rtl:bg-[linear-gradient(to_left,var(--v2-background-bg-layer-01),transparent)]"
         />
         <div
           data-slot="prompt-attachments-fade-right"
-          class="pointer-events-none absolute inset-y-0 end-0 z-10 w-6 bg-[linear-gradient(to_left,var(--v2-background-bg-base),transparent)] rtl:bg-[linear-gradient(to_right,var(--v2-background-bg-base),transparent)]"
+          class="pointer-events-none absolute inset-y-0 end-0 z-10 w-6 bg-[linear-gradient(to_left,var(--v2-background-bg-layer-01),transparent)] rtl:bg-[linear-gradient(to_right,var(--v2-background-bg-layer-01),transparent)]"
         />
       </div>
     </Show>
@@ -501,7 +507,7 @@ export function PromptInputV2AddMenu(props: {
           type="button"
           icon={<IconV2 name="plus" />}
           variant="ghost-muted"
-          size="large"
+          size="normal"
           disabled={props.disabled}
           aria-label={props.title}
         />
@@ -621,7 +627,7 @@ export function PromptInputV2Popover(props: {
 }) {
   return (
     <div
-      class="absolute inset-x-0 -top-2 z-40 flex max-h-80 -translate-y-full flex-col overflow-auto rounded-xl glass-strong p-2 shadow-[var(--v2-elevation-floating)] no-scrollbar"
+      class="absolute inset-x-0 -top-2 z-40 flex max-h-80 -translate-y-full flex-col overflow-auto rounded-lg border border-v2-border-border-muted glass-strong p-2 shadow-[var(--v2-elevation-floating)] no-scrollbar"
       onMouseDown={(event) => event.preventDefault()}
     >
       <Show when={props.search}>
@@ -694,7 +700,7 @@ export function PromptInputV2SubmitButton(props: {
         tabIndex={props.mode === "normal" ? undefined : -1}
         icon={props.stopping ? "stop" : props.mode === "shell" ? "arrow-undo-down" : "arrow-up"}
         variant="primary"
-        class="size-8 rounded-full bg-v2-background-bg-inverse p-[7px] text-v2-icon-icon-inverse transition-opacity disabled:opacity-30"
+        class="size-7 rounded-full bg-v2-background-bg-inverse p-[6px] text-v2-icon-icon-inverse transition-opacity disabled:opacity-30"
         aria-label={props.stopping ? props.stopLabel : props.sendLabel}
         onClick={(event) => {
           event.preventDefault()

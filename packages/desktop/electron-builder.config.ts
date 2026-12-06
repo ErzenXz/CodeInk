@@ -20,6 +20,7 @@ export default {
   publish: { provider: "github", owner: "ErzenXz", repo: "CodeInk" },
   npmRebuild: false,
   asar: true,
+  asarUnpack: ["node_modules/@erzenx/piko-*/**/*", "node_modules/@lydell/node-pty-*/**/*"],
   mac: {
     icon: "resources/icons/icon.icns",
     category: "public.app-category.developer-tools",

@@ -14,11 +14,10 @@ const api: ElectronAPI = {
   killSidecar: () => ipcRenderer.invoke("kill-sidecar"),
   listInstalledAgents: () => ipcRenderer.invoke("agents-list"),
   saveInstalledAgent: (agent) => ipcRenderer.invoke("agents-save", agent),
-  gatewayStatus: () => ipcRenderer.invoke("gateway-status"),
   handoffPrompt: (sessionID) => ipcRenderer.invoke("handoff-prompt", sessionID),
-  setGatewayKey: (provider, key) => ipcRenderer.invoke("gateway-key-set", provider, key),
   listAgentExtensions: (refresh) => ipcRenderer.invoke("agents-extensions", refresh === true),
   setAgentExtensionEnabled: (input) => ipcRenderer.invoke("agents-extension-toggle", input),
+  removeAgentExtension: (input) => ipcRenderer.invoke("agents-extension-remove", input),
   listAgentRules: () => ipcRenderer.invoke("agents-rules"),
   setAgentRules: (agentID, rules) => ipcRenderer.invoke("agents-rules-set", agentID, rules),
   readAgentUsage: (refresh) => ipcRenderer.invoke("agents-usage", refresh === true),
@@ -31,6 +30,16 @@ const api: ElectronAPI = {
   },
   readAgentInstructions: () => ipcRenderer.invoke("agents-instructions"),
   writeAgentInstructions: (agentID, content) => ipcRenderer.invoke("agents-instructions-save", agentID, content),
+  checkAgentUpdates: (force) => ipcRenderer.invoke("agents-updates-check", force === true),
+  updateCodingAgent: (agentID) => ipcRenderer.invoke("agents-updates-install", agentID),
+  installUserSkill: (input) => ipcRenderer.invoke("agents-skill-install", input),
+  addUserMcpServer: (input) => ipcRenderer.invoke("agents-mcp-add", input),
+  createGitCheckpoint: (directory, label) => ipcRenderer.invoke("git-checkpoint-create", directory, label),
+  listGitCheckpoints: (directory) => ipcRenderer.invoke("git-checkpoint-list", directory),
+  restoreGitCheckpoint: (directory, id) => ipcRenderer.invoke("git-checkpoint-restore", directory, id),
+  readGitDiff: (directory, staged) => ipcRenderer.invoke("git-diff-read", directory, staged === true),
+  quickGitCommit: (directory, message) => ipcRenderer.invoke("git-quick-commit", directory, message),
+  verifyProject: (directory) => ipcRenderer.invoke("project-verify", directory),
   awaitInitialization: () => ipcRenderer.invoke("await-initialization"),
   wslServers: {
     getState: () => ipcRenderer.invoke("wsl-servers-get-state"),
@@ -81,6 +90,7 @@ const api: ElectronAPI = {
   isFirstLaunchOnboardingPending: () => ipcRenderer.invoke("is-first-launch-onboarding-pending"),
   finishFirstLaunchOnboarding: (createDefaultProject) =>
     ipcRenderer.invoke("finish-first-launch-onboarding", createDefaultProject),
+  ensureDefaultProject: () => ipcRenderer.invoke("ensure-default-project"),
   isOldLayoutEligible: () => ipcRenderer.invoke("is-old-layout-eligible"),
   getDisplayBackend: () => ipcRenderer.invoke("get-display-backend"),
   setDisplayBackend: (backend) => ipcRenderer.invoke("set-display-backend", backend),
@@ -108,6 +118,12 @@ const api: ElectronAPI = {
     const handler = (_: unknown, urls: string[]) => cb(urls)
     ipcRenderer.on("deep-link", handler)
     return () => ipcRenderer.removeListener("deep-link", handler)
+  },
+  getSystemAccentColor: () => ipcRenderer.invoke("get-system-accent-color"),
+  onSystemAccentColorChange: (cb) => {
+    const handler = (_: unknown, color: string | null) => cb(color)
+    ipcRenderer.on("system-accent-color-changed", handler)
+    return () => ipcRenderer.removeListener("system-accent-color-changed", handler)
   },
 
   openDirectoryPicker: (opts) => ipcRenderer.invoke("open-directory-picker", opts),

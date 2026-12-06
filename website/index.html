@@ -4,8 +4,17 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0a0a0b" media="(prefers-color-scheme: dark)" />
+    <script>
+      try {
+        const theme = localStorage.getItem("codeink-site-theme")
+        if (theme === "light" || theme === "dark") {
+          document.querySelector('meta[name="color-scheme"]').content = theme
+        }
+      } catch {}
+      document.documentElement.classList.add("js")
+    </script>
+    <meta name="theme-color" content="#fbfbfb" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0c0c0c" media="(prefers-color-scheme: dark)" />
     <title>CodeInk — bring your own coding agent</title>
     <meta
       name="description"
@@ -25,51 +34,71 @@
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="icon-128.png" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <link rel="stylesheet" href="style.css" />
-    <script>
-      // Apply a saved theme before first paint so the page never flashes the other one.
-      try {
-        const theme = localStorage.getItem("codeink-site-theme")
-        if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme
-      } catch {}
-      document.documentElement.classList.add("js")
-    </script>
-    <script type="module" src="site.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&family=Inter:wght@400;500;600&display=swap"
+    />
+    <link rel="stylesheet" href="style.css?v=5" />
+    <script type="module" src="site.js?v=5"></script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
-    <header class="site-header">
-      <div class="wrap header-inner">
-        <a class="brand" href="index.html" aria-label="CodeInk home">
-          <img src="icon-128.png" width="26" height="26" alt="" />
-          <span>CodeInk</span>
-        </a>
-        <nav class="nav" aria-label="Main">
-          <a href="features.html">Features</a>
-          <a href="agents.html">Agents</a>
-          <a href="faq.html">FAQ</a>
-          <a href="https://github.com/ErzenXz/CodeInk">GitHub</a>
-          <a class="nav-cta" href="download.html">Download</a>
-        </nav>
-        <details class="menu">
-          <summary aria-label="Menu"><span></span></summary>
-          <nav class="menu-panel" aria-label="Main">
-            <a href="index.html" aria-current="page">Home</a>
-            <a href="features.html">Features</a>
-            <a href="agents.html">Agents</a>
-            <a href="faq.html">FAQ</a>
-            <a href="download.html">Download</a>
-            <a href="https://github.com/ErzenXz/CodeInk">GitHub</a>
-          </nav>
-        </details>
-      </div>
-    </header>
 
-    <main id="main">
-      <section class="hero">
-        <div class="wrap center">
-          <p class="eyebrow">Free and open source · macOS, Windows, Linux</p>
-          <h1 class="display">Bring your own<br />coding agent.</h1>
+    <div class="site-shell">
+      <aside class="rail" aria-label="Sidebar">
+        <a class="brand" href="index.html" aria-label="CodeInk home">
+          <img src="icon-128.png" width="28" height="28" alt="" />
+        </a>
+        <nav class="rail-nav" aria-label="Main">
+          <a href="index.html" aria-current="page"><span class="idx">[1]</span>Overview</a>
+          <a href="features.html"><span class="idx">[2]</span>Features</a>
+          <a href="agents.html"><span class="idx">[3]</span>Agents</a>
+          <a href="download.html"><span class="idx">[4]</span>Download</a>
+          <a href="faq.html"><span class="idx">[5]</span>FAQ</a>
+          <a href="https://github.com/ErzenXz/CodeInk"><span class="idx">[6]</span>GitHub</a>
+        </nav>
+      </aside>
+
+      <a class="top-github" href="https://github.com/ErzenXz/CodeInk" aria-label="CodeInk on GitHub">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path
+            d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.27-.01-1-.02-1.96-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.05 11.05 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.41-5.26 5.69.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"
+          />
+        </svg>
+      </a>
+
+      <header class="mobile-header">
+        <a class="brand" href="index.html" aria-label="CodeInk home">
+          <img src="icon-128.png" width="24" height="24" alt="" />
+          <span>codeink</span>
+        </a>
+        <div class="mobile-actions">
+          <a class="mobile-github" href="https://github.com/ErzenXz/CodeInk" aria-label="CodeInk on GitHub">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path
+                d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.27-.01-1-.02-1.96-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.05 11.05 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.41-5.26 5.69.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"
+              />
+            </svg>
+          </a>
+          <details class="menu">
+            <summary aria-label="Menu">=</summary>
+            <nav class="menu-panel" aria-label="Main">
+              <a href="index.html" aria-current="page"><span>[1]</span>Overview</a>
+              <a href="features.html"><span>[2]</span>Features</a>
+              <a href="agents.html"><span>[3]</span>Agents</a>
+              <a href="download.html"><span>[4]</span>Download</a>
+              <a href="faq.html"><span>[5]</span>FAQ</a>
+              <a href="https://github.com/ErzenXz/CodeInk"><span>[6]</span>GitHub</a>
+            </nav>
+          </details>
+        </div>
+      </header>
+
+      <main id="main" class="site-main">
+        <section class="hero">
+          <h1 class="display">Bring your own coding agent</h1>
           <p class="lead">
             A calm desktop workspace for Codex, Claude Code and the other agent CLIs you already use. Same agents, same
             accounts, one window.
@@ -78,32 +107,9 @@
             <a class="button button-primary" href="download.html" data-download-label>Download CodeInk</a>
             <a class="button" href="features.html">See the features</a>
           </div>
-          <p class="meta">No account needed. Agents install separately.</p>
-          <a
-            class="product-hunt-badge"
-            href="https://www.producthunt.com/products/codeink?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-codeink"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Support CodeInk on Product Hunt"
-          >
-            <img
-              class="shot-light"
-              src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1259483&amp;theme=neutral"
-              alt="CodeInk on Product Hunt"
-              width="250"
-              height="54"
-              decoding="async"
-            />
-            <img
-              class="shot-dark"
-              src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1259483&amp;theme=dark"
-              alt="CodeInk on Product Hunt"
-              width="250"
-              height="54"
-              decoding="async"
-            />
-          </a>
-          <figure class="shot hero-shot">
+          <p class="meta">Free &amp; open source · macOS, Windows, Linux · No account needed</p>
+
+          <figure class="shot">
             <div class="shot-frame">
               <img
                 class="shot-light"
@@ -111,7 +117,7 @@
                 width="2560"
                 height="1600"
                 alt="CodeInk showing a finished chat: the prompt, a collapsed ‘Worked for 1m 34s’ line and the agent’s answer."
-                loading="lazy"
+                fetchpriority="high"
                 decoding="async"
               />
               <img
@@ -120,60 +126,22 @@
                 width="2560"
                 height="1600"
                 alt="CodeInk showing a finished chat: the prompt, a collapsed ‘Worked for 1m 34s’ line and the agent’s answer."
-                loading="lazy"
+                fetchpriority="high"
                 decoding="async"
               />
             </div>
           </figure>
-        </div>
-      </section>
+        </section>
 
-      <section class="section-tight">
-        <div class="wrap reveal">
-          <ul class="logos" aria-label="Works with">
-            <li>
-              <svg aria-hidden="true"><use href="agents.svg#codex" /></svg>Codex
-            </li>
-            <li>
-              <svg aria-hidden="true"><use href="agents.svg#claude" /></svg>Claude Code
-            </li>
-            <li>
-              <svg aria-hidden="true"><use href="agents.svg#opencode" /></svg>OpenCode
-            </li>
-            <li>
-              <svg aria-hidden="true"><use href="agents.svg#pi" /></svg>Pi
-            </li>
-            <li>
-              <svg aria-hidden="true"><use href="agents.svg#gemini" /></svg>Gemini CLI
-            </li>
-            <li>
-              <svg aria-hidden="true"><use href="agents.svg#github-copilot-cli" /></svg>GitHub Copilot
-            </li>
-            <li>
-              <svg aria-hidden="true"><use href="agents.svg#cursor" /></svg>Cursor
-            </li>
-            <li>
-              <svg aria-hidden="true"><use href="agents.svg#goose" /></svg>Goose
-            </li>
-          </ul>
-          <p class="logos-note"><a class="link" href="agents.html">And 18 more agents</a></p>
-        </div>
-      </section>
-
-      <section class="section">
-        <div class="wrap">
-          <article class="spotlight">
-            <div class="spotlight-copy reveal">
-              <div>
-                <p class="eyebrow">Timeline</p>
-                <h2 class="title">The answer, without the noise.</h2>
-              </div>
-              <p class="lead">
-                When a turn finishes, every read, edit and command folds into one line: Worked for 1m 34s. Open it
-                whenever you want the steps.
-              </p>
-            </div>
-            <figure class="shot reveal">
+        <section class="block">
+          <h2 class="block-label">Timeline</h2>
+          <div class="block-body">
+            <p class="lead">The answer, without the noise.</p>
+            <p class="block-sub">
+              When a turn finishes, every read, edit and command folds into one line: Worked for 1m 34s. Open it
+              whenever you want the steps.
+            </p>
+            <figure class="shot">
               <div class="shot-frame">
                 <img
                   class="shot-light"
@@ -195,19 +163,18 @@
                 />
               </div>
             </figure>
-          </article>
-          <article class="spotlight">
-            <div class="spotlight-copy reveal">
-              <div>
-                <p class="eyebrow">Control</p>
-                <h2 class="title">You decide what it can touch.</h2>
-              </div>
-              <p class="lead">
-                Ask before every action, let a reviewer approve the safe ones, plan without changes, or allow
-                everything. Turn on Fast mode where the model supports it.
-              </p>
-            </div>
-            <figure class="shot reveal shot-detail">
+          </div>
+        </section>
+
+        <section class="block">
+          <h2 class="block-label">Control</h2>
+          <div class="block-body">
+            <p class="lead">You decide what it can touch.</p>
+            <p class="block-sub">
+              Ask before every action, let a reviewer approve the safe ones, plan without changes, or allow everything.
+              Turn on Fast mode where the model supports it.
+            </p>
+            <figure class="shot shot-detail">
               <div class="shot-frame">
                 <img
                   class="shot-light"
@@ -229,126 +196,138 @@
                 />
               </div>
             </figure>
-          </article>
-        </div>
-      </section>
-
-      <section class="section-tight">
-        <div class="wrap">
-          <ul class="points reveal">
-            <li>
-              <h3>Your accounts</h3>
-              <p>Each agent keeps its own sign-in and plan. There’s no CodeInk account.</p>
-            </li>
-            <li>
-              <h3>Stays on your computer</h3>
-              <p>
-                Sessions stay on your computer. External agents keep their own sign-in. CodeInk Agent stores your
-                gateway key locally.
-              </p>
-            </li>
-            <li>
-              <h3>Every model it offers</h3>
-              <p>Choose from the models and reasoning levels each agent reports, per chat.</p>
-            </li>
-            <li>
-              <h3>Projects and sessions</h3>
-              <p>Chats grouped by project in a quiet sidebar, with search and filters.</p>
-            </li>
-            <li>
-              <h3>Skills and plugins</h3>
-              <p>See what each agent has installed and switch items on or off.</p>
-            </li>
-            <li>
-              <h3>Usage at a glance</h3>
-              <p>Session and weekly limits for Codex and Claude Code, with reset times.</p>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <section class="section">
-        <div class="wrap">
-          <div class="reveal">
-            <p class="eyebrow">How it works</p>
-            <h2 class="title">Three steps. No new account.</h2>
           </div>
-          <ol class="steps reveal">
-            <li>
-              <h3>Choose an agent</h3>
-              <p>Use the built-in CodeInk Agent or connect an external agent you have installed.</p>
-            </li>
-            <li>
-              <h3>Connect your model</h3>
-              <p>Add a gateway key for CodeInk Agent, or sign in to your external agent with its CLI.</p>
-            </li>
-            <li>
-              <h3>Open a project</h3>
-              <p>Pick the agent and a model, then follow replies, edits and approvals in one window.</p>
-            </li>
-          </ol>
-        </div>
-      </section>
+        </section>
 
-      <hr class="rule" />
-      <section class="closing center">
-        <div class="wrap reveal">
-          <h2 class="title">Start with the agent you have.</h2>
-          <p class="lead">Free for macOS, Windows and Linux.</p>
+        <section class="block">
+          <h2 class="block-label">What is CodeInk?</h2>
+          <div class="block-body">
+            <p class="lead">
+              One local-first desktop app for the coding agents you already run.
+              <a href="features.html">Explore all features.</a>
+            </p>
+            <ul class="features-grid">
+              <li>
+                <h3>Your accounts</h3>
+                <p>Each agent keeps its own sign-in and plan. There’s no CodeInk account.</p>
+              </li>
+              <li>
+                <h3>Stays on your computer</h3>
+                <p>
+                  Sessions stay on your computer. External agents keep their own sign-in. CodeInk Agent stores your
+                  gateway key locally.
+                </p>
+              </li>
+              <li>
+                <h3>Every model it offers</h3>
+                <p>Choose from the models and reasoning levels each agent reports, per chat.</p>
+              </li>
+              <li>
+                <h3>Projects and sessions</h3>
+                <p>Chats grouped by project in a quiet sidebar, with search and filters.</p>
+              </li>
+              <li>
+                <h3>Skills and plugins</h3>
+                <p>See what each agent has installed and switch items on or off.</p>
+              </li>
+              <li>
+                <h3>Usage at a glance</h3>
+                <p>Session and weekly limits for Codex and Claude Code, with reset times.</p>
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <section class="block">
+          <h2 class="block-label">Bring your own agent</h2>
+          <div class="block-body">
+            <p class="lead">Native support for leading CLIs, plus 22 presets from the Agent Client Protocol registry.</p>
+            <ul class="cell-grid" aria-label="Works with">
+              <li>
+                <svg aria-hidden="true"><use href="agents.svg#codex" /></svg>Codex
+              </li>
+              <li>
+                <svg aria-hidden="true"><use href="agents.svg#claude" /></svg>Claude Code
+              </li>
+              <li>
+                <svg aria-hidden="true"><use href="agents.svg#opencode" /></svg>OpenCode
+              </li>
+              <li>
+                <svg aria-hidden="true"><use href="agents.svg#pi" /></svg>Pi
+              </li>
+              <li>
+                <svg aria-hidden="true"><use href="agents.svg#gemini" /></svg>Gemini CLI
+              </li>
+              <li>
+                <svg aria-hidden="true"><use href="agents.svg#github-copilot-cli" /></svg>GitHub Copilot
+              </li>
+              <li>
+                <svg aria-hidden="true"><use href="agents.svg#cursor" /></svg>Cursor
+              </li>
+              <li>
+                <svg aria-hidden="true"><use href="agents.svg#goose" /></svg>Goose
+              </li>
+            </ul>
+            <p class="cell-note"><a class="link" href="agents.html">And 18 more agents →</a></p>
+          </div>
+        </section>
+
+        <section class="block">
+          <h2 class="block-label">Get started</h2>
+          <div class="block-body">
+            <p class="lead">Three steps. No new account.</p>
+            <ol class="steps">
+              <li>
+                <h3>Choose an agent</h3>
+                <p>Use the built-in CodeInk Agent or connect an external agent you have installed.</p>
+              </li>
+              <li>
+                <h3>Connect your model</h3>
+                <p>Add a gateway key for CodeInk Agent, or sign in to your external agent with its CLI.</p>
+              </li>
+              <li>
+                <h3>Open a project</h3>
+                <p>Pick the agent and a model, then follow replies, edits and approvals in one window.</p>
+              </li>
+            </ol>
+          </div>
+        </section>
+
+        <section class="dark-band">
+          <h2>Start with the agent you have</h2>
+          <p>Free and open source under GPLv3 for macOS, Windows and Linux.</p>
           <div class="actions">
-            <a class="button button-primary" href="download.html" data-download-label>Download CodeInk</a>
-            <a class="button" href="https://github.com/ErzenXz/CodeInk">View on GitHub</a>
+            <a class="button button-light" href="download.html" data-download-label>Download CodeInk</a>
+            <a class="button button-ghost-dark" href="https://github.com/ErzenXz/CodeInk">View on GitHub</a>
           </div>
-        </div>
-      </section>
-    </main>
+        </section>
 
-    <footer class="site-footer">
-      <div class="wrap">
-        <div class="footer-grid">
+        <footer class="site-footer">
           <div>
-            <a class="brand" href="index.html"
-              ><img src="icon-128.png" width="22" height="22" alt="" /><span>CodeInk</span></a
-            >
-            <p>A desktop workspace for projects, sessions, files, and the coding agents you choose.</p>
-          </div>
-          <nav class="footer-col" aria-label="Product">
-            <h2>Product</h2>
-            <ul>
+            <ul class="footer-links">
               <li><a href="features.html">Features</a></li>
               <li><a href="agents.html">Agents</a></li>
               <li><a href="download.html">Download</a></li>
-            </ul>
-          </nav>
-          <nav class="footer-col" aria-label="Help">
-            <h2>Help</h2>
-            <ul>
               <li><a href="faq.html">FAQ</a></li>
               <li><a href="https://github.com/ErzenXz/CodeInk/releases">Releases</a></li>
-              <li><a href="https://github.com/ErzenXz/CodeInk/issues">Report an issue</a></li>
-            </ul>
-          </nav>
-          <nav class="footer-col" aria-label="Project">
-            <h2>Project</h2>
-            <ul>
               <li><a href="https://github.com/ErzenXz/CodeInk">Source on GitHub</a></li>
-              <li><a href="https://github.com/ErzenXz/CodeInk/blob/main/LICENSE">GPLv3 license</a></li>
-              <li><a href="https://github.com/ErzenXz/CodeInk/blob/main/UPSTREAM.md">Upstream</a></li>
+              <li><a href="https://github.com/ErzenXz/CodeInk/blob/main/LICENSE">GPLv3 License</a></li>
             </ul>
-          </nav>
-        </div>
-        <div class="footer-bottom">
-          <span
-            >Made by <a class="link" href="https://github.com/ErzenXz">Erzen Krasniqi</a>. Agent names and marks belong
-            to their owners.</span
-          >
-          <div class="theme-switch" role="group" aria-label="Theme">
-            <button type="button" data-theme-choice="system" aria-pressed="true">System</button>
-            <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
-            <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+            <div class="footer-controls">
+              <div class="theme-switch" role="group" aria-label="Theme">
+                <button type="button" data-theme-choice="system" aria-pressed="true">System</button>
+                <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+                <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+              </div>
+              <p class="footer-credit">
+                Made by <a class="link" href="https://github.com/ErzenXz">Erzen Krasniqi</a>. Agent names belong to
+                their owners.
+              </p>
+            </div>
           </div>
-        </div>
-      </div>
-    </footer>
+          <p class="footer-wordmark" aria-hidden="true">codeink</p>
+        </footer>
+      </main>
+    </div>
   </body>
 </html>

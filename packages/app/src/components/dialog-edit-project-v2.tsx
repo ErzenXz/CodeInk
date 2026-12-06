@@ -67,7 +67,7 @@ export function DialogEditProjectV2(props: { project: LocalProject; server: Serv
                   class="!size-16 [&_[data-slot=project-avatar-surface]]:!rounded-md [&_[data-slot=project-avatar-surface]]:!text-[32px]"
                 />
                 <span
-                  class="pointer-events-none absolute inset-0 flex items-center justify-center rounded-md bg-v2-background-bg-contrast/80 text-v2-icon-icon-contrast backdrop-blur-[2px] transition-opacity"
+                  class="pointer-events-none absolute inset-0 flex items-center justify-center rounded-md bg-v2-background-bg-contrast/85 text-v2-icon-icon-contrast transition-opacity"
                   classList={{
                     "opacity-100": model.store.iconHover,
                     "opacity-0": !model.store.iconHover,

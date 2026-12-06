@@ -1,3 +1,4 @@
+import { resolve } from "node:path"
 import { defineConfig } from "electron-vite"
 import appPlugin from "@codeink/app/vite"
 const nodePtyPackage = `@lydell/node-pty-${process.platform}-${process.arch}`
@@ -36,6 +37,10 @@ export default defineConfig({
     plugins: [appPlugin],
     publicDir: "../../../app/public",
     root: "src/renderer",
-    build: { minify: "esbuild", rollupOptions: { input: { main: "src/renderer/index.html" } } },
+    optimizeDeps: {
+      // Pre-bundle lazy markdown/math/code deps so Vite never triggers a mid-chat full reload on first message.
+      include: ["@shikijs/stream", "katex", "marked-shiki", "marked", "remend"],
+    },
+    build: { minify: true, rollupOptions: { input: { main: resolve(import.meta.dirname, "src/renderer/index.html") } } },
   },
 })

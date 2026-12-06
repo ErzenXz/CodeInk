@@ -1,8 +1,7 @@
 import type { Component, JSX } from "solid-js"
-import { createMemo, splitProps, Show } from "solid-js"
+import { createMemo, splitProps } from "solid-js"
 import sprite from "./provider-icons/sprite.svg"
 import agents from "./agent-icons.svg"
-import codeinkIcon from "../assets/brand/codeink-icon.png"
 import { iconNames, type IconName } from "./provider-icons/types"
 
 export type ProviderIconProps = JSX.SVGElementTags["svg"] & {
@@ -10,11 +9,17 @@ export type ProviderIconProps = JSX.SVGElementTags["svg"] & {
 }
 
 const agentIDs = new Set([
+  "piko",
   "pi",
   "opencode",
+  "antigravity",
   "gemini",
   "github-copilot-cli",
   "cursor",
+  "kiro",
+  "openhands",
+  "roo",
+  "windsurf",
   "cline",
   "kimi",
   "qwen-code",
@@ -54,9 +59,7 @@ export const ProviderIcon: Component<ProviderIconProps> = (props) => {
         [local.class ?? ""]: !!local.class,
       }}
     >
-      <Show when={local.id === "local-codeink"} fallback={<use href={resolved()} />}>
-        <image href={codeinkIcon} width="100%" height="100%" />
-      </Show>
+      <use href={resolved()} />
     </svg>
   )
 }

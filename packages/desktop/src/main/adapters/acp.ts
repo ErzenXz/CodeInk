@@ -1,6 +1,7 @@
 import { count } from "./usage"
 import { readFile } from "node:fs/promises"
 import { randomUUID } from "node:crypto"
+import type { AgentAccess, AgentRules } from "../../shared/types"
 import { t } from "../../shared/i18n"
 import { AgentProcess } from "./process"
 import { array, detail, object, string, type Adapter, type AdapterOptions } from "./types"
@@ -11,6 +12,44 @@ function choices(option: Record<string, unknown>): Record<string, unknown>[] {
   return array(option.options)
     .map(object)
     .flatMap((item) => (Array.isArray(item.options) ? choices(item) : [item]))
+}
+
+const MODE_PATTERNS: Record<AgentAccess, RegExp[]> = {
+  plan: [/^plan$/i, /\bplan\b/i, /architect/i, /read[-_ ]?only/i, /^ask$/i],
+  edits: [/auto[-_ ]?edit/i, /accept[-_ ]?edit/i, /\bedits?\b/i, /^code$/i, /^build$/i, /^default$/i],
+  full: [/yolo/i, /bypass/i, /full[-_ ]?access/i, /unrestricted/i, /danger/i, /^auto$/i, /^agent$/i, /^code$/i, /^build$/i],
+  auto: [/auto[-_ ]?approve/i, /^auto$/i, /accept[-_ ]?edit/i, /^default$/i],
+  ask: [/^default$/i, /^ask$/i, /^normal$/i, /^code$/i, /^build$/i],
+}
+
+function matchModeCandidate(candidates: { id: string; label: string }[], access: AgentAccess) {
+  for (const pattern of MODE_PATTERNS[access]) {
+    const hit = candidates.find((item) => pattern.test(item.id) || pattern.test(item.label))
+    if (hit) return hit.id
+  }
+  return undefined
+}
+
+const READ_ONLY_KINDS = new Set(["read", "search", "grep", "glob", "list", "find"])
+const EDIT_SAFE_KINDS = new Set([...READ_ONLY_KINDS, "edit", "write", "patch", "notebook_edit"])
+
+function autoApprovePermission(access: AgentAccess, tool: Record<string, unknown>) {
+  if (access === "full") return true
+  const kind = string(tool.kind).toLowerCase()
+  if (access === "edits") return !!kind && EDIT_SAFE_KINDS.has(kind)
+  if (access === "plan") return !!kind && READ_ONLY_KINDS.has(kind)
+  return false
+}
+
+function findThoughtOption(config: Record<string, unknown>[]) {
+  return config.find(
+    (option) =>
+      option.type === "select" &&
+      (option.category === "thought_level" ||
+        option.id === "reasoning_effort" ||
+        option.id === "thought_level" ||
+        option.id === "thinking"),
+  )
 }
 
 function connection(
@@ -66,7 +105,7 @@ export async function acpModels(options: ModelDiscoveryOptions): Promise<AgentMo
     const session = await peer.rpc("session/new", { cwd: options.directory, mcpServers: [] })
     const config = array(session.configOptions).map(object)
     const model = config.find((option) => option.category === "model" && option.type === "select")
-    const reasoning = config.find((option) => option.category === "thought_level" && option.type === "select")
+    const reasoning = findThoughtOption(config)
     const native = object(session.models)
     const variants = (item: Record<string, unknown>): string[] => {
       const efforts = object(object(item._meta).harness).reasoningEfforts
@@ -124,11 +163,13 @@ export function acp(options: AdapterOptions): Adapter {
   let selection = { model: options.model, variant: options.variant }
   let config: Record<string, unknown>[] = []
   let models: Record<string, unknown> = {}
+  let modes: Record<string, unknown> = {}
   let messageID = randomUUID()
   let textSegment = 0
   let disposed = false
   const requests = new Map<string, Record<string, unknown>>()
   const tools = new Map<string, ReturnType<typeof toolInfo>>()
+  const currentRules = (): AgentRules => options.rules?.() ?? { access: "ask", fast: false }
   const peer = connection({
     ...options,
     error: (text) => options.emit({ type: "error", text }),
@@ -140,9 +181,25 @@ export function acp(options: AdapterOptions): Adapter {
           peer.proc.send({ jsonrpc: "2.0", id: message.id, result: { outcome: { outcome: "cancelled" } } })
           return
         }
+        const tool = object(params.toolCall)
+        const access = currentRules().access
+        if (autoApprovePermission(access, tool)) {
+          const permChoices = array(params.options).map(object)
+          const preferred =
+            (access === "full" ? permChoices.find((option) => option.kind === "allow_always") : undefined) ??
+            permChoices.find((option) => option.kind === "allow_once") ??
+            permChoices.find((option) => option.kind === "allow_always")
+          if (preferred) {
+            peer.proc.send({
+              jsonrpc: "2.0",
+              id: message.id,
+              result: { outcome: { outcome: "selected", optionId: preferred.optionId } },
+            })
+            return
+          }
+        }
         const id = String(message.id)
         requests.set(id, message)
-        const tool = object(params.toolCall)
         options.emit({
           type: "approval",
           approval: { id, title: string(tool.title) || t("permission"), detail: detail(tool.rawInput ?? tool) },
@@ -152,6 +209,7 @@ export function acp(options: AdapterOptions): Adapter {
       if (message.method !== "session/update") return peer.reject(message)
       const update = object(params.update)
       if (update.sessionUpdate === "config_option_update") config = array(update.configOptions).map(object)
+      if (update.sessionUpdate === "current_mode_update" && update.currentModeId) modes.currentModeId = update.currentModeId
       if (loading) return
       if (update.sessionUpdate === "usage_update")
         options.emit({
@@ -224,6 +282,7 @@ export function acp(options: AdapterOptions): Adapter {
     if (!session) throw new Error(t("malformedProtocol"))
     config = array(result.configOptions).map(object)
     models = object(result.models)
+    modes = object(result.modes)
     loading = false
     options.emit({ type: "session", id: session })
   }
@@ -233,6 +292,34 @@ export function acp(options: AdapterOptions): Adapter {
     const result = await peer.rpc("session/set_config_option", { sessionId: session, configId: option.id, value })
     if (Array.isArray(result.configOptions)) config = result.configOptions.map(object)
     else option.currentValue = value
+  }
+  const applyAccessMode = async (rules: AgentRules) => {
+    if (!session) return
+    const modeConfig = config.find((option) => option.category === "mode" && option.type === "select")
+    if (modeConfig) {
+      const candidates = choices(modeConfig)
+        .map((item) => ({ id: string(item.value), label: string(item.name) || string(item.value) }))
+        .filter((item) => item.id)
+      const target = matchModeCandidate(candidates, rules.access)
+      if (target && modeConfig.currentValue !== target) {
+        await setOption(modeConfig, target).catch(() => {})
+      }
+      return
+    }
+    const availableModes = array(modes.availableModes)
+      .map(object)
+      .map((item) => ({ id: string(item.id), label: string(item.name) || string(item.id) }))
+      .filter((item) => item.id)
+    if (!availableModes.length) return
+    const target = matchModeCandidate(availableModes, rules.access)
+    if (target && modes.currentModeId !== target) {
+      await peer.rpc("session/set_mode", { sessionId: session, modeId: target }).then(
+        () => {
+          modes.currentModeId = target
+        },
+        () => {},
+      )
+    }
   }
   const cancelPermissions = () => {
     for (const [id, request] of requests) {
@@ -249,8 +336,13 @@ export function acp(options: AdapterOptions): Adapter {
     configure(model, variant) {
       selection = { model, variant }
     },
+    setRules(rules) {
+      if (session && !loading) void applyAccessMode(rules)
+      return true
+    },
     async prompt(text, attachments = []) {
       await (ready ??= initialize())
+      await applyAccessMode(currentRules())
       const model = config.find((option) => option.category === "model" && option.type === "select")
       if (selection.model) {
         if (model) await setOption(model, selection.model)
@@ -259,7 +351,7 @@ export function acp(options: AdapterOptions): Adapter {
           models.currentModelId = selection.model
         } else throw new Error(t("acpModelUnavailable"))
       }
-      const thought = config.find((option) => option.category === "thought_level" && option.type === "select")
+      const thought = findThoughtOption(config)
       // The picker supplies its own Default row and represents that selection as undefined.
       const variant =
         selection.variant ??

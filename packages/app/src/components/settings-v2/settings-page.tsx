@@ -10,7 +10,6 @@ import { SettingsProvidersV2 } from "./providers"
 import { SettingsModelsV2 } from "./models"
 import { SettingsUsageV2 } from "./usage"
 import { SettingsInstructionsV2 } from "./instructions"
-import { SettingsCodeInkAgentV2 } from "./codeink-agent"
 import "./settings-v2.css"
 import { SettingsServersV2 } from "./servers"
 import { useTabs } from "@/context/tabs"
@@ -25,7 +24,6 @@ const sections = [
   "updates",
   "servers",
   "providers",
-  "codeink-agent",
   "models",
   "usage",
   "instructions",
@@ -102,12 +100,6 @@ const SettingsPage: Component = () => {
                   <div class="flex flex-col gap-1.5">
                     <TabsV2.SectionTitle>{language.t("command.category.agent")}</TabsV2.SectionTitle>
                     <div class="flex flex-col gap-0.5 w-full">
-                      <Show when={platform.platform === "desktop"}>
-                        <TabsV2.Trigger value="codeink-agent">
-                          <Icon name="code" />
-                          {language.t("settings.codeinkAgent.title")}
-                        </TabsV2.Trigger>
-                      </Show>
                       <TabsV2.Trigger value="providers">
                         <Icon name="providers" />
                         {language.t("settings.providers.title")}
@@ -165,9 +157,6 @@ const SettingsPage: Component = () => {
           </TabsV2.Content>
           <TabsV2.Content value="providers" class="settings-v2-panel">
             <SettingsProvidersV2 directory={directory} onBack={showProviders} />
-          </TabsV2.Content>
-          <TabsV2.Content value="codeink-agent" class="settings-v2-panel">
-            <SettingsCodeInkAgentV2 />
           </TabsV2.Content>
           <TabsV2.Content value="models" class="settings-v2-panel">
             <SettingsModelsV2 />

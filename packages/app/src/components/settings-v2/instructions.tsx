@@ -7,15 +7,22 @@ import { usePlatform } from "@/context/platform"
 import { showToast } from "@/utils/toast"
 import "./settings-v2.css"
 
+import type { AgentInstructions } from "@/context/platform"
+
+let cachedInstructions: AgentInstructions[] | undefined
+
 export const SettingsInstructionsV2: Component = () => {
   const platform = usePlatform()
   const language = useLanguage()
-  const [files, { mutate }] = createResource(() => platform.agentWorkspace?.instructions() ?? Promise.resolve([]))
+  const [files, { mutate }] = createResource(
+    async () => (cachedInstructions = (await platform.agentWorkspace?.instructions()) ?? []),
+    { initialValue: cachedInstructions },
+  )
   const [state, setState] = createStore({ selected: undefined as string | undefined, draft: "", saving: false })
 
   // Installed agents first, so the default selection is one the user can actually run.
   const ordered = createMemo(() =>
-    [...((files.state === "ready" || files.state === "refreshing" ? files.latest : undefined) ?? [])].sort(
+    [...((files.state === "ready" || files.state === "refreshing" ? files.latest : cachedInstructions) ?? [])].sort(
       (a, b) => Number(b.installed) - Number(a.installed) || a.name.localeCompare(b.name),
     ),
   )

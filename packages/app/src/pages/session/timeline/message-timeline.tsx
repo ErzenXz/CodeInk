@@ -413,7 +413,7 @@ export function MessageTimeline(props: {
   }
 
   const [toolOpen, setToolOpen] = createStore<Record<string, boolean | undefined>>(cached?.toolOpen ?? {})
-  const [renderOverscan, setRenderOverscan] = createSignal(initialMeasurements?.length || coldBottomMount ? 6 : 20)
+  const [renderOverscan, setRenderOverscan] = createSignal(initialMeasurements?.length || coldBottomMount ? 4 : 8)
   let resizePinnedIndexes: number[] = []
   let resizePinFrame: number | undefined
   let virtualContent: HTMLDivElement | undefined
@@ -441,12 +441,12 @@ export function MessageTimeline(props: {
       }
     },
     anchorTo: "end",
-    followOnAppend: true,
+    followOnAppend: false,
     scrollEndThreshold: 80,
     get scrollMargin() {
       return showHeader() ? 64 : 0
     },
-    overscan: 50,
+    overscan: 10,
     paddingEnd: 64,
     rangeExtractor: (range) => {
       const id = activeMessageID()
@@ -459,12 +459,16 @@ export function MessageTimeline(props: {
     },
   })
   const resizeItem = virtualizer.resizeItem
-  let resizeAnchorScheduled = false
+  let resizeAnchorFrame: number | undefined
+  const cancelResizeAnchor = () => {
+    if (resizeAnchorFrame === undefined) return
+    cancelAnimationFrame(resizeAnchorFrame)
+    resizeAnchorFrame = undefined
+  }
   const anchorResizedBottom = () => {
-    if (resizeAnchorScheduled || props.hasScrollGesture()) return
-    resizeAnchorScheduled = true
-    queueMicrotask(() => {
-      resizeAnchorScheduled = false
+    if (resizeAnchorFrame !== undefined || props.hasScrollGesture()) return
+    resizeAnchorFrame = requestAnimationFrame(() => {
+      resizeAnchorFrame = undefined
       if (!props.shouldAnchorBottom() || props.hasScrollGesture()) return
       virtualizer.scrollToEnd()
     })
@@ -517,7 +521,7 @@ export function MessageTimeline(props: {
       if (props.shouldAnchorBottom()) virtualizer.scrollToEnd()
       overscanFrame = requestAnimationFrame(() => {
         overscanFrame = undefined
-        if (renderOverscan() < 20) setRenderOverscan(20)
+        if (renderOverscan() < 8) setRenderOverscan(8)
         if (props.shouldAnchorBottom()) virtualizer.scrollToEnd()
       })
     })
@@ -547,9 +551,10 @@ export function MessageTimeline(props: {
     clearPrependAnchor()
     timelineCache.delete(ownerSessionKey)
     timelineCache.set(ownerSessionKey, { measurements: virtualizer.takeSnapshot(), toolOpen: { ...toolOpen } })
-    while (timelineCache.size > 16) timelineCache.delete(timelineCache.keys().next().value!)
+    while (timelineCache.size > 6) timelineCache.delete(timelineCache.keys().next().value!)
     if (resizePinFrame !== undefined) cancelAnimationFrame(resizePinFrame)
     if (overscanFrame !== undefined) cancelAnimationFrame(overscanFrame)
+    cancelResizeAnchor()
     props.setRevealMessage?.(() => {})
     props.setScrollToEnd?.(() => {})
     props.setHistoryAnchor?.({ capture: () => {}, restore: () => {} })
@@ -591,7 +596,10 @@ export function MessageTimeline(props: {
       delta,
       onMarkScrollGesture: props.onMarkScrollGesture,
     })
-    if (scrollingTimeline && delta < 0) props.onPauseAutoScroll()
+    if (scrollingTimeline && delta < 0) {
+      cancelResizeAnchor()
+      props.onPauseAutoScroll()
+    }
   }
 
   const handleListTouchStart = (event: TouchEvent) => {
@@ -614,7 +622,10 @@ export function MessageTimeline(props: {
       delta,
       onMarkScrollGesture: props.onMarkScrollGesture,
     })
-    if (scrollingTimeline && delta < 0) props.onPauseAutoScroll()
+    if (scrollingTimeline && delta < 0) {
+      cancelResizeAnchor()
+      props.onPauseAutoScroll()
+    }
   }
 
   const handleListTouchEnd = () => {
@@ -654,7 +665,10 @@ export function MessageTimeline(props: {
     if (scrollKeyOwner(event.currentTarget, event.target, key) !== event.currentTarget) return
     if (!prependLoading) clearPrependAnchor()
     props.onMarkScrollGesture(event.currentTarget)
-    if (key === "up" || key === "page-up" || key === "home") props.onPauseAutoScroll()
+    if (key === "up" || key === "page-up" || key === "home") {
+      cancelResizeAnchor()
+      props.onPauseAutoScroll()
+    }
   }
 
   const handleListScroll = (event: Event & { currentTarget: HTMLDivElement }) => {
@@ -1267,14 +1281,28 @@ export function MessageTimeline(props: {
         const workRow = row as Accessor<TimelineRowByTag<"WorkSummary">>
         const openKey = () => `work:${workRow().userMessageID}`
         const summary = () => {
+          const refs = workRow().groups.flatMap((group) => (group.type === "part" ? [group.ref] : group.refs))
+          const resolved = refs
+            .map((ref) => getMsgPart(ref.messageID, ref.partID))
+            .filter((part): part is NonNullable<typeof part> => !!part)
+          const tools = resolved.filter((part): part is ToolPart => part.type === "tool")
+          const hasReasoning = resolved.some((part) => part.type === "reasoning")
+          const detail = tools.length > 0 ? toolGroupSummary(tools, i18n) : hasReasoning ? "Thought" : ""
+          const isLive = activeMessageID() === workRow().userMessageID && sessionStatus().type !== "idle"
+          if (isLive) return detail || `Working (${refs.length})`
+          if (detail) return detail
           const ms = turnDurationMs(workRow().userMessageID)
-          if (ms === undefined) return i18n.t("ui.messagePart.workedPlain")
-          const total = Math.round(ms / 1000)
-          const duration =
-            total < 60
-              ? i18n.t("ui.message.duration.seconds", { count: total })
-              : i18n.t("ui.message.duration.minutesSeconds", { minutes: Math.floor(total / 60), seconds: total % 60 })
-          return i18n.t("ui.messagePart.worked", { duration })
+          return ms === undefined
+            ? i18n.t("ui.messagePart.workedPlain")
+            : i18n.t("ui.messagePart.worked", {
+                duration:
+                  Math.round(ms / 1000) < 60
+                    ? i18n.t("ui.message.duration.seconds", { count: Math.round(ms / 1000) })
+                    : i18n.t("ui.message.duration.minutesSeconds", {
+                        minutes: Math.floor(Math.round(ms / 1000) / 60),
+                        seconds: Math.round(ms / 1000) % 60,
+                      }),
+              })
         }
         return (
           <TimelineRowFrame row={workRow}>
@@ -1375,6 +1403,43 @@ export function MessageTimeline(props: {
     const asyncFile = () => ["edit", "write", "apply_patch"].includes(tool()?.tool ?? "")
     const [ready, setReady] = createSignal(initialItem.size <= timelineFallbackItemSize || !asyncFile())
     let contentMeasureFrame: number | undefined
+    let animMeasureFrame: number | undefined
+
+    const trackAnimatedResize = () => {
+      if (animMeasureFrame !== undefined) cancelAnimationFrame(animMeasureFrame)
+      const started = performance.now()
+      const duration = 260
+      let lastHeight = element?.getBoundingClientRect().height ?? 0
+
+      const step = (now: number) => {
+        if (!element || !element.isConnected) {
+          animMeasureFrame = undefined
+          return
+        }
+        const scrollEl = listRoot()
+        const nextHeight = element.getBoundingClientRect().height
+        const delta = nextHeight - lastHeight
+        if (Math.abs(delta) >= 0.5) {
+          const isScrolledUp = scrollEl ? scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight > 40 : false
+          const isAboveViewport =
+            scrollEl && isScrolledUp && element.getBoundingClientRect().top < scrollEl.getBoundingClientRect().top
+          virtualizer.measureElement(element)
+          // Preserve reading position when a row above the viewport expands or collapses.
+          if (isAboveViewport && scrollEl) {
+            scrollEl.scrollTop += delta
+          }
+          lastHeight = nextHeight
+        }
+        if (now - started < duration) {
+          animMeasureFrame = requestAnimationFrame(step)
+          return
+        }
+        virtualizer.measureElement(element)
+        animMeasureFrame = undefined
+      }
+
+      animMeasureFrame = requestAnimationFrame(step)
+    }
 
     onMount(() => virtualizer.measureElement(element))
 
@@ -1390,6 +1455,7 @@ export function MessageTimeline(props: {
 
     onCleanup(() => {
       if (contentMeasureFrame !== undefined) cancelAnimationFrame(contentMeasureFrame)
+      if (animMeasureFrame !== undefined) cancelAnimationFrame(animMeasureFrame)
     })
 
     return (
@@ -1419,6 +1485,7 @@ export function MessageTimeline(props: {
               setReady(true)
               if (contentMeasureFrame !== undefined) cancelAnimationFrame(contentMeasureFrame)
               contentMeasureFrame = scheduleConnectedMeasure(element, virtualizer.measureElement)
+              trackAnimatedResize()
             }}
           />
         </div>
@@ -1449,7 +1516,7 @@ export function MessageTimeline(props: {
               onClick={props.onResumeScroll}
             >
               <div
-                class="flex items-center justify-center w-8 h-6 rounded-md border border-border-weaker-base bg-[color-mix(in_srgb,var(--surface-raised-stronger-non-alpha)_80%,transparent)] backdrop-blur-[0.75px] transition-colors group-hover:border-[var(--border-weak-base)] group-hover:[--icon-base:var(--icon-hover)]"
+                class="flex items-center justify-center w-8 h-6 rounded-md border border-border-weaker-base bg-[var(--surface-raised-stronger-non-alpha)] transition-colors group-hover:border-[var(--border-weak-base)] group-hover:[--icon-base:var(--icon-hover)]"
                 style={{
                   "box-shadow":
                     "0 51px 60px 0 rgba(0,0,0,0.10), 0 15px 18px 0 rgba(0,0,0,0.12), 0 6.386px 7.513px 0 rgba(0,0,0,0.12), 0 2.31px 2.717px 0 rgba(0,0,0,0.20)",
@@ -1463,10 +1530,9 @@ export function MessageTimeline(props: {
           <button
             type="button"
             aria-label={language.t("session.messages.jumpToLatest")}
-            class="pointer-events-auto flex items-center justify-center w-8 h-7 px-2 py-1.5 rounded-lg border-none cursor-pointer text-v2-text-text-base backdrop-blur-[2px]"
+            class="pointer-events-auto flex size-8 items-center justify-center rounded-full border border-v2-border-border-muted bg-v2-background-bg-layer-02 cursor-pointer text-v2-text-text-muted transition-colors hover:border-v2-border-border-base hover:text-v2-text-text-base"
             style={{
-              background: "color-mix(in srgb, var(--v2-background-bg-base) 92%, transparent)",
-              "box-shadow": "var(--v2-elevation-raised), 0px 2px 8px var(--v2-background-bg-base)",
+              "box-shadow": "0 4px 14px rgba(0, 0, 0, 0.32)",
             }}
             onClick={props.onResumeScroll}
           >

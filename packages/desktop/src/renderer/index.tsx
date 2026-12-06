@@ -33,6 +33,29 @@ import { Splash } from "@codeink/ui/logo"
 import { useTheme } from "@codeink/ui/theme/context"
 
 const root = document.getElementById("root")
+
+const applySystemAccent = (color: string | null) => {
+  if (color) {
+    document.documentElement.style.setProperty("--system-accent", color)
+    return
+  }
+  document.documentElement.style.removeProperty("--system-accent")
+}
+if (typeof window.api?.getSystemAccentColor === "function") {
+  void window.api.getSystemAccentColor().then(applySystemAccent).catch(() => undefined)
+  window.api.onSystemAccentColorChange?.(applySystemAccent)
+}
+
+// Chromium emits this benign warning as a window error event during rapid layout/virtual-scroll updates.
+window.addEventListener("error", (event) => {
+  if (
+    event.message === "ResizeObserver loop completed with undelivered notifications." ||
+    event.message === "ResizeObserver loop limit exceeded"
+  ) {
+    event.stopImmediatePropagation()
+    event.preventDefault()
+  }
+})
 if (import.meta.env.DEV && !(root instanceof HTMLElement)) {
   throw new Error(t("desktop.error.dev.rootNotFound"))
 }
@@ -169,11 +192,10 @@ const createPlatform = (windowState: DesktopWindowState): Platform => {
     platform: "desktop",
     localAgents: { list: window.api.listInstalledAgents, save: window.api.saveInstalledAgent },
     agentWorkspace: {
-      gatewayStatus: window.api.gatewayStatus,
       handoffPrompt: window.api.handoffPrompt,
-      setGatewayKey: window.api.setGatewayKey,
       extensions: window.api.listAgentExtensions,
       setExtensionEnabled: window.api.setAgentExtensionEnabled,
+      removeExtension: window.api.removeAgentExtension,
       usage: window.api.readAgentUsage,
       usageMonitoringEnabled: window.api.usageMonitoringEnabled,
       setUsageMonitoringEnabled: window.api.setUsageMonitoringEnabled,
@@ -182,6 +204,18 @@ const createPlatform = (windowState: DesktopWindowState): Platform => {
       setRules: window.api.setAgentRules,
       instructions: window.api.readAgentInstructions,
       saveInstructions: window.api.writeAgentInstructions,
+      checkUpdates: window.api.checkAgentUpdates,
+      updateAgent: window.api.updateCodingAgent,
+      installSkill: window.api.installUserSkill,
+      addMcpServer: window.api.addUserMcpServer,
+      git: {
+        createCheckpoint: window.api.createGitCheckpoint,
+        listCheckpoints: window.api.listGitCheckpoints,
+        restoreCheckpoint: window.api.restoreGitCheckpoint,
+        readDiff: window.api.readGitDiff,
+        quickCommit: window.api.quickGitCommit,
+        verifyProject: window.api.verifyProject,
+      },
     },
     os,
     version: pkg.version,

@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createEffect, createMemo, onCleanup, type JSX } from "solid-js"
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import { createMediaQuery } from "@solid-primitives/media"
 import { DragDropProvider as DndKitProvider, PointerSensor } from "@dnd-kit/solid"
@@ -27,6 +27,15 @@ import type { SnapshotFileDiff, VcsFileDiff } from "@codeink/sdk/v2"
 import type { FileDiffInfo } from "@opencode-ai/client/promise"
 import { ConstrainDragYAxis, getDraggableId } from "@/utils/solid-dnd"
 import { useDialog } from "@codeink/ui/context/dialog"
+import {
+  browserUrlFromTab,
+  isRightWorkspaceTab,
+  RIGHT_BROWSER_PREFIX,
+  RIGHT_SIDE_CHAT_TAB,
+  RightBrowserTab,
+  RightPanelLaunchpad,
+  RightSideChat,
+} from "./right-panel-workspace"
 
 import FileTree from "@/components/file-tree"
 import { normalizeFileTreeV2Path } from "@/components/file-tree-v2-model"
@@ -81,6 +90,7 @@ export function SessionSidePanel(props: {
   reviewSnap: boolean
   size: Sizing
   stacked?: boolean
+  flat?: boolean
 }) {
   const layout = useLayout()
   const settings = useSettings()
@@ -212,10 +222,165 @@ export function SessionSidePanel(props: {
     queueMicrotask(() => tabs().setActive(next))
   }
   const openFileBrowser = () => {
+    setWorkspaceTab(undefined)
     previewTab(SESSION_OPEN_FILE_TAB)
     queueMicrotask(() => fileFilter?.focus())
   }
+  const [workspaceTabs, setWorkspaceTabs] = createSignal<string[]>([])
+  const [workspaceTab, setWorkspaceTab] = createSignal<string | undefined>()
+  const [reviewTabOpen, setReviewTabOpen] = createSignal(false)
+
+  const openWorkspaceTab = (tabID: string) => {
+    setWorkspaceTabs((list) => (list.includes(tabID) ? list : [...list, tabID]))
+    setWorkspaceTab(tabID)
+    openReviewPanel()
+  }
+
+  const closeWorkspaceTab = (tabID: string) => {
+    const remaining = workspaceTabs().filter((item) => item !== tabID)
+    setWorkspaceTabs(remaining)
+    if (workspaceTab() !== tabID) return
+    if (remaining.length > 0) {
+      setWorkspaceTab(remaining.at(-1))
+      return
+    }
+    setWorkspaceTab(undefined)
+    const hasOther = reviewTabOpen() || contextOpen() || openedTabs().length > 0 || openFileOpen()
+    if (!hasOther) {
+      view().reviewPanel.close()
+      return
+    }
+    if (openedTabs().length > 0) tabs().setActive(openedTabs().at(-1)!)
+    else if (reviewTabOpen()) tabs().setActive("review")
+    else if (contextOpen()) tabs().setActive("context")
+    else previewTab(SESSION_OPEN_FILE_TAB)
+  }
+
+  const renameBrowserTab = (oldTabID: string, nextUrl: string) => {
+    const nextTabID = `${RIGHT_BROWSER_PREFIX}${nextUrl}`
+    if (oldTabID === nextTabID) return
+    setWorkspaceTabs((list) => list.map((item) => (item === oldTabID ? nextTabID : item)))
+    if (workspaceTab() === oldTabID) setWorkspaceTab(nextTabID)
+  }
+
+  const openChangesTab = () => {
+    setReviewTabOpen(true)
+    activateTab("review")
+  }
+
+  const closeChangesTab = () => {
+    setReviewTabOpen(false)
+    if (activeTab() !== "review" || workspaceTab()) return
+    if (workspaceTabs().length > 0) {
+      setWorkspaceTab(workspaceTabs().at(-1))
+      return
+    }
+    if (openedTabs().length > 0) {
+      tabs().setActive(openedTabs().at(-1)!)
+      return
+    }
+    if (contextOpen()) {
+      tabs().setActive("context")
+      return
+    }
+    if (openFileOpen()) {
+      tabs().setActive(SESSION_OPEN_FILE_TAB)
+      return
+    }
+    view().reviewPanel.close()
+  }
+
+  const closeNewTab = () => {
+    tabs().close(SESSION_OPEN_FILE_TAB)
+    if (workspaceTabs().length > 0) {
+      setWorkspaceTab(workspaceTabs().at(-1))
+      return
+    }
+    const hasOther = reviewTabOpen() || contextOpen() || openedTabs().length > 0
+    if (!hasOther) {
+      view().reviewPanel.close()
+      return
+    }
+    if (openedTabs().length > 0) tabs().setActive(openedTabs().at(-1)!)
+    else if (reviewTabOpen()) tabs().setActive("review")
+    else if (contextOpen()) tabs().setActive("context")
+  }
+
+  const openFileFromPanel = (path: string) => {
+    setWorkspaceTab(undefined)
+    openTab(file.tab(path))
+  }
+
+  // Clear workspace overlay whenever the user opens Context or a file tab externally (e.g. from File Tree or header).
+  createEffect(
+    on(
+      () => activeTab(),
+      (next, prev) => {
+        if (!next || next === prev) return
+        if (next === "context" || !!file.pathFromTab(next)) setWorkspaceTab(undefined)
+      },
+      { defer: true },
+    ),
+  )
+
+  const toggleRightSidebar = () => {
+    if (!workspaceTab() && (activeTab() === "review" || !!file.pathFromTab(activeTab() ?? ""))) {
+      props.fileBrowserState?.toggleSidebar()
+      return
+    }
+    layout.fileTree.toggle()
+  }
+
+  const rightSidebarOpened = () => {
+    if (!workspaceTab() && (activeTab() === "review" || !!file.pathFromTab(activeTab() ?? ""))) {
+      return props.fileBrowserState?.sidebarOpened() ?? false
+    }
+    return layout.fileTree.opened()
+  }
+
+  const workspaceTabLabel = (tabID: string) => {
+    if (tabID === RIGHT_SIDE_CHAT_TAB) return "Side chat"
+    if (tabID.startsWith(RIGHT_BROWSER_PREFIX)) {
+      const raw = browserUrlFromTab(tabID)
+      try {
+        return new URL(raw).host || "Browser"
+      } catch {
+        return "Browser"
+      }
+    }
+    return "New tab"
+  }
+
+  // Always land on "New tab" when opening the right panel unless another tab was explicitly opened.
+  createEffect(
+    on(
+      () => reviewOpen(),
+      (opened, prev) => {
+        if (!opened || prev) return
+        if (reviewTabOpen() || openedTabs().length > 0 || workspaceTabs().length > 0 || contextOpen()) return
+        previewTab(SESSION_OPEN_FILE_TAB)
+      },
+      { defer: true },
+    ),
+  )
+
+  // If the user explicitly focuses a diff file, open the Changes tab automatically.
+  createEffect(
+    on(
+      () => props.activeDiff,
+      (diff) => {
+        if (diff) setReviewTabOpen(true)
+      },
+      { defer: true },
+    ),
+  )
+
   const activateTab = (value: string) => {
+    if (isRightWorkspaceTab(value)) {
+      openWorkspaceTab(value)
+      return
+    }
+    setWorkspaceTab(undefined)
     const next = normalizeTab(value)
     const path = file.pathFromTab(next)
     if (path) void file.load(path)
@@ -237,8 +402,9 @@ export function SessionSidePanel(props: {
     return openedTabs().length > 0 || openFileOpen() || !!browserTab()
   })
   const fileBrowserVisible = createMemo(() => {
+    if (workspaceTab()) return false
     const active = activeTab()
-    return active !== "review" && active !== "context" && active !== "empty"
+    return active !== "review" && active !== "context" && active !== "empty" && active !== SESSION_OPEN_FILE_TAB
   })
   const openFileKeybind = createMemo(() => command.keybindParts("file.open"))
   const closeTabKeybind = createMemo(() => command.keybindParts("tab.close"))
@@ -303,7 +469,9 @@ export function SessionSidePanel(props: {
           "pointer-events-none": !open(),
           "transition-[width] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[width] motion-reduce:transition-none":
             !props.size.active() && !props.reviewSnap,
-          "rounded-xl shadow-[var(--v2-elevation-raised)] overflow-hidden": settings.general.newLayoutDesigns(),
+          "rounded-xl shadow-[var(--v2-elevation-raised)] overflow-hidden":
+            settings.general.newLayoutDesigns() && !props.flat,
+          "border-l border-v2-border-border-muted": settings.general.newLayoutDesigns() && !!props.flat,
           "flex-1": reviewOpen(),
         }}
         style={{ width: panelWidth() }}
@@ -341,7 +509,7 @@ export function SessionSidePanel(props: {
                       >
                         <DragDropSensors />
                         <ConstrainDragYAxis />
-                        <Tabs value={activeTab()} onChange={activateTab}>
+                        <Tabs value={workspaceTab() ?? activeTab()} onChange={activateTab}>
                           <div class="sticky top-0 shrink-0 flex">
                             <Tabs.List
                               ref={(el: HTMLDivElement) => {
@@ -544,7 +712,7 @@ export function SessionSidePanel(props: {
                         tabs().move(source.id.toString(), source.index)
                       }}
                     >
-                      <Tabs value={activeTab()} onChange={activateTab}>
+                      <Tabs value={workspaceTab() ?? activeTab()} onChange={activateTab}>
                         <div class="session-review-v2-tabs-bar sticky top-0 shrink-0 flex items-center">
                           <Tabs.List
                             ref={(el: HTMLDivElement) => {
@@ -554,21 +722,44 @@ export function SessionSidePanel(props: {
                             }}
                           >
                             <Show when={props.reviewSidebarToggle}>
-                              {(toggle) => (
-                                <div class="session-review-v2-sidebar-toggle-slot h-full shrink-0 sticky left-0 z-10 flex items-center justify-center bg-v2-background-bg-base">
-                                  {toggle()(activeTab() === SESSION_OPEN_FILE_TAB)}
-                                </div>
-                              )}
+                              <div class="session-review-v2-sidebar-toggle-slot h-full shrink-0 sticky left-0 z-10 flex items-center justify-center bg-v2-background-bg-base">
+                                <TooltipV2
+                                  value={rightSidebarOpened() ? "Hide files sidebar" : "Show files sidebar"}
+                                  placement="bottom"
+                                  gutter={8}
+                                >
+                                  <IconButtonV2
+                                    icon={<Icon name="layout-left" size="small" />}
+                                    variant="ghost-muted"
+                                    size="normal"
+                                    state={rightSidebarOpened() ? "pressed" : undefined}
+                                    onClick={toggleRightSidebar}
+                                    aria-label="Toggle files sidebar"
+                                    aria-pressed={rightSidebarOpened()}
+                                  />
+                                </TooltipV2>
+                              </div>
                             </Show>
-                            <Show when={reviewTab() && props.canReview()}>
+                            <Show when={reviewTabOpen() && reviewTab() && props.canReview()}>
                               <Tabs.Trigger
                                 value="review"
                                 id={reviewTabID}
                                 aria-controls={activeTab() === "review" ? reviewTabPanelID : undefined}
+                                closeButton={
+                                  <IconButton
+                                    icon="close-small"
+                                    variant="ghost"
+                                    class="h-5 w-5"
+                                    onClick={closeChangesTab}
+                                    aria-label={language.t("common.closeTab")}
+                                  />
+                                }
+                                hideCloseButton
+                                onMiddleClick={closeChangesTab}
                               >
                                 {props.hasReview()
                                   ? language.t("session.review.filesChanged", { count: props.reviewCount() })
-                                  : language.t("session.tab.review")}
+                                  : "Changes"}
                               </Tabs.Trigger>
                             </Show>
                             <Show when={contextOpen()}>
@@ -638,20 +829,46 @@ export function SessionSidePanel(props: {
                                           icon="close-small"
                                           variant="ghost"
                                           class="h-5 w-5"
-                                          onClick={() => tabs().close(SESSION_OPEN_FILE_TAB)}
+                                          onClick={closeNewTab}
                                           aria-label={language.t("common.closeTab")}
                                         />
                                       </TooltipV2>
                                     }
                                     hideCloseButton
-                                    onMiddleClick={() => tabs().close(SESSION_OPEN_FILE_TAB)}
+                                    onMiddleClick={closeNewTab}
                                   >
-                                    <div class="flex items-center gap-1.5 italic">
-                                      <Icon name="open-file" size="small" />
-                                      <span>{language.t("command.file.open")}</span>
+                                    <div class="flex items-center gap-1.5">
+                                      <Icon name="plus-small" size="small" />
+                                      <span>New tab</span>
                                     </div>
                                   </Tabs.Trigger>
                                 </Show>
+                              )}
+                            </For>
+                            <For each={workspaceTabs()}>
+                              {(wTab) => (
+                                <Tabs.Trigger
+                                  value={wTab}
+                                  closeButton={
+                                    <IconButton
+                                      icon="close-small"
+                                      variant="ghost"
+                                      class="h-5 w-5"
+                                      onClick={() => closeWorkspaceTab(wTab)}
+                                      aria-label={language.t("common.closeTab")}
+                                    />
+                                  }
+                                  hideCloseButton
+                                  onMiddleClick={() => closeWorkspaceTab(wTab)}
+                                >
+                                  <div class="flex items-center gap-1.5">
+                                    <Icon
+                                      name={wTab === RIGHT_SIDE_CHAT_TAB ? "speech-bubble" : "window-cursor"}
+                                      size="small"
+                                    />
+                                    <span class="max-w-32 truncate">{workspaceTabLabel(wTab)}</span>
+                                  </div>
+                                </Tabs.Trigger>
                               )}
                             </For>
                             <div
@@ -684,15 +901,23 @@ export function SessionSidePanel(props: {
                             </div>
                           </Tabs.List>
                           <div
-                            class="session-review-v2-open-in-app-slot shrink-0 flex items-center pr-3"
+                            class="session-review-v2-open-in-app-slot shrink-0 flex items-center gap-0.5 pr-2"
                             onPointerDown={(event) => event.stopPropagation()}
                             onClick={(event) => event.stopPropagation()}
                           >
-                            <OpenInAppV2 directory={projectDirectory} />
+                            <TooltipV2 value="Close panel" placement="bottom" gutter={8}>
+                              <IconButtonV2
+                                icon={<Icon name="close-small" size="small" />}
+                                variant="ghost-muted"
+                                size="normal"
+                                onClick={() => view().reviewPanel.close()}
+                                aria-label="Close panel"
+                              />
+                            </TooltipV2>
                           </div>
                         </div>
 
-                        <Show when={reviewTab() && props.canReview() && activeTab() === "review"}>
+                        <Show when={!workspaceTab() && reviewTabOpen() && reviewTab() && props.canReview() && activeTab() === "review"}>
                           <div
                             id={reviewTabPanelID}
                             role="tabpanel"
@@ -702,6 +927,46 @@ export function SessionSidePanel(props: {
                             class="flex flex-col h-full overflow-hidden contain-strict"
                           >
                             {props.reviewPanel()}
+                          </div>
+                        </Show>
+
+                        <Show when={!workspaceTab() && (activeTab() === SESSION_OPEN_FILE_TAB || (!reviewTabOpen() && activeTab() === "review"))}>
+                          <div
+                            role="tabpanel"
+                            data-slot="tabs-content"
+                            class="flex flex-col h-full min-h-0 overflow-hidden"
+                          >
+                            <RightPanelLaunchpad
+                              diffs={diffs}
+                              onOpenSideChat={() => openWorkspaceTab(RIGHT_SIDE_CHAT_TAB)}
+                              onOpenChanges={openChangesTab}
+                              onOpenTerminal={() => view().terminal.open()}
+                              onOpenBrowser={(url) => openWorkspaceTab(`${RIGHT_BROWSER_PREFIX}${url ?? "http://localhost:5173"}`)}
+                              onOpenFile={openFileFromPanel}
+                            />
+                          </div>
+                        </Show>
+
+                        <Show when={workspaceTab() === RIGHT_SIDE_CHAT_TAB}>
+                          <div
+                            role="tabpanel"
+                            data-slot="tabs-content"
+                            class="flex flex-col h-full min-h-0 overflow-hidden"
+                          >
+                            <RightSideChat />
+                          </div>
+                        </Show>
+
+                        <Show when={workspaceTab()?.startsWith(RIGHT_BROWSER_PREFIX)}>
+                          <div
+                            role="tabpanel"
+                            data-slot="tabs-content"
+                            class="flex flex-col h-full min-h-0 overflow-hidden"
+                          >
+                            <RightBrowserTab
+                              initialUrl={browserUrlFromTab(workspaceTab()!)}
+                              onUrlChange={(nextUrl) => renameBrowserTab(workspaceTab()!, nextUrl)}
+                            />
                           </div>
                         </Show>
 

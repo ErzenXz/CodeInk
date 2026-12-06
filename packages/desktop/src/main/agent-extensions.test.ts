@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { readAgentUsage, readAgentWeeklyLimit } from "./agent-extensions"
+import { readAgentUsage, readAgentWeeklyLimit, removeAgentExtension } from "./agent-extensions"
 import type { Session } from "../shared/types"
 
 test("usage includes cached input and reasoning output without double counting", async () => {
@@ -123,6 +123,71 @@ test("Claude usage reads a hex-encoded stored login", async () => {
     expect(report?.windows.find((window) => window.kind === "weekly")?.usedPercent).toBe(8.75)
   } finally {
     server.stop(true)
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test("removeAgentExtension only deletes direct user skills and user MCP servers", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "codeink-ext-remove-"))
+  const agent = {
+    id: "claude",
+    name: "Claude Code",
+    protocol: "claude" as const,
+    command: "claude",
+    args: [],
+    executable: "claude",
+  }
+  try {
+    const skillDir = join(directory, "skills", "my-skill")
+    const skillFile = join(skillDir, "SKILL.md")
+    await mkdir(skillDir, { recursive: true })
+    await writeFile(skillFile, "---\nname: my-skill\n---\n")
+
+    // Refuses paths outside the user skills root.
+    await expect(
+      removeAgentExtension([agent], { CLAUDE_CONFIG_DIR: directory }, {
+        agentID: "claude",
+        kind: "skill",
+        id: join(directory, "SKILL.md"),
+        path: join(directory, "SKILL.md"),
+        source: "user",
+      }),
+    ).rejects.toThrow()
+
+    // Refuses non-user skills (e.g. plugin or system).
+    await expect(
+      removeAgentExtension([agent], { CLAUDE_CONFIG_DIR: directory }, {
+        agentID: "claude",
+        kind: "skill",
+        id: skillFile,
+        path: skillFile,
+        source: "some-plugin@marketplace",
+      }),
+    ).rejects.toThrow()
+
+    // Removes a direct child user skill folder cleanly.
+    await removeAgentExtension([agent], { CLAUDE_CONFIG_DIR: directory }, {
+      agentID: "claude",
+      kind: "skill",
+      id: skillFile,
+      path: skillFile,
+      source: "user",
+    })
+    await expect(stat(skillDir)).rejects.toThrow()
+
+    // Removes a user MCP server from .claude.json while preserving other keys.
+    const configPath = join(directory, ".claude.json")
+    await writeFile(configPath, JSON.stringify({ theme: "dark", mcpServers: { keep: { url: "a" }, drop: { url: "b" } } }))
+    await removeAgentExtension([agent], { CLAUDE_CONFIG_DIR: directory }, {
+      agentID: "claude",
+      kind: "mcp",
+      id: "mcp:user:drop",
+      source: "user",
+    })
+    const updated = JSON.parse(await readFile(configPath, "utf8")) as { theme: string; mcpServers: Record<string, unknown> }
+    expect(updated.theme).toBe("dark")
+    expect(Object.keys(updated.mcpServers)).toEqual(["keep"])
+  } finally {
     await rm(directory, { recursive: true, force: true })
   }
 })

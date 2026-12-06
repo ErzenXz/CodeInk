@@ -1,10 +1,14 @@
+import { join } from "node:path"
 import { t } from "../shared/i18n"
 import { startBridge } from "./bridge"
 import type { Agent, AgentExtension, AgentRules } from "../shared/types"
 import {
+  addUserMcpServer,
+  installUserSkill,
   listAgentExtensions,
   readAgentInstructions,
   readAgentUsage,
+  removeAgentExtension,
   setAgentExtensionEnabled,
   writeAgentInstructions,
 } from "./agent-extensions"
@@ -14,7 +18,8 @@ import { getStore } from "./store"
 import { DEFAULT_SERVER_URL_KEY } from "./store-keys"
 import { usageMonitoringEnabled } from "./usage-monitoring"
 import { readOpenUsageCLI, readOpenUsageReports } from "./openusage"
-import type { GatewayProvider } from "./gateway-keys"
+import { ensureDefaultProject } from "./onboarding"
+import { checkAgentUpdates, updateInstalledCodingAgent } from "./agent-updates"
 
 export type HealthCheck = { wait: Promise<void> }
 
@@ -51,6 +56,8 @@ export function preferAppEnv(userDataPath: string) {
 }
 
 let bridge: Awaited<ReturnType<typeof startBridge>> | undefined
+let extensionsCacheFile: string | undefined
+let updatesCacheFile: string | undefined
 
 export async function listInstalledAgents() {
   if (!bridge) throw new Error(t("bridgeStarting"))
@@ -59,14 +66,6 @@ export async function listInstalledAgents() {
 export async function saveInstalledAgent(agent: Agent) {
   if (!bridge) throw new Error(t("bridgeStarting"))
   return bridge.saveAgent(agent)
-}
-export function gatewayStatus() {
-  if (!bridge) throw new Error(t("bridgeStarting"))
-  return bridge.gatewayStatus()
-}
-export async function setGatewayKey(provider: GatewayProvider, key: string) {
-  if (!bridge) throw new Error(t("bridgeStarting"))
-  return bridge.setGatewayKey(provider, key)
 }
 export function handoffPrompt(sessionID: string) {
   if (!bridge) throw new Error(t("bridgeStarting"))
@@ -81,7 +80,7 @@ export async function setAgentRules(agentID: string, rules: AgentRules) {
   return bridge.setAgentRules(agentID, rules)
 }
 export async function listInstalledAgentExtensions(refresh = false) {
-  return listAgentExtensions(await listInstalledAgents(), process.env, refresh)
+  return listAgentExtensions(await listInstalledAgents(), process.env, refresh, extensionsCacheFile)
 }
 export async function setInstalledAgentExtensionEnabled(input: {
   agentID: string
@@ -90,7 +89,32 @@ export async function setInstalledAgentExtensionEnabled(input: {
   path?: string
   enabled: boolean
 }) {
-  return setAgentExtensionEnabled(await listInstalledAgents(), process.env, input)
+  return setAgentExtensionEnabled(await listInstalledAgents(), process.env, input, extensionsCacheFile)
+}
+export async function removeInstalledAgentExtension(input: {
+  agentID: string
+  kind: AgentExtension["kind"]
+  id: string
+  path?: string
+  source?: string
+}) {
+  return removeAgentExtension(await listInstalledAgents(), process.env, input, extensionsCacheFile)
+}
+export async function installInstalledUserSkill(input: {
+  agentID: string
+  name: string
+  description: string
+  instructions: string
+}) {
+  return installUserSkill(await listInstalledAgents(), process.env, input, extensionsCacheFile)
+}
+export async function addInstalledUserMcpServer(input: {
+  name: string
+  command?: string
+  args?: string[]
+  url?: string
+}) {
+  return addUserMcpServer(await listInstalledAgents(), process.env, input, extensionsCacheFile)
 }
 export async function readInstalledAgentUsage(refresh = false) {
   if (!usageMonitoringEnabled()) return []
@@ -145,17 +169,42 @@ export async function readInstalledAgentInstructions() {
 export async function writeInstalledAgentInstructions(agentID: string, content: string) {
   return writeAgentInstructions(process.env, agentID, content)
 }
+export async function checkInstalledAgentUpdates(force = false) {
+  return checkAgentUpdates(await listInstalledAgents(), process.env, force, updatesCacheFile)
+}
+export async function updateCodingAgent(agentID: string) {
+  const result = await updateInstalledCodingAgent(await listInstalledAgents(), process.env, agentID, updatesCacheFile)
+  bridge?.refreshAgent(agentID)
+  return result
+}
 export async function spawnLocalServer(
   hostname: string,
   port: number,
   password: string,
   options: SpawnLocalServerOptions,
 ) {
+  extensionsCacheFile = join(options.userDataPath, "agent-extensions-cache.json")
+  updatesCacheFile = join(options.userDataPath, "agent-updates-cache.json")
   bridge = await startBridge(hostname, port, password, options.userDataPath, process.env, usageMonitoringEnabled)
-  // Warm usage only after an explicit opt-in. Skills load when the user opens that page.
+  if (bridge.store.state.projects.length === 0) {
+    const dir = await ensureDefaultProject().catch(() => undefined)
+    if (dir) {
+      bridge.store.state.projects.push({ directory: dir, name: "Default Project" })
+      await bridge.store.save().catch(() => undefined)
+    }
+  }
+  // Pre-warm extensions shortly after startup so opening Plugins & Skills is instant.
+  setTimeout(() => {
+    void listInstalledAgentExtensions(true).catch(() => undefined)
+  }, 1_500).unref()
+  // Warm usage only after an explicit opt-in.
   setTimeout(() => {
     void readInstalledAgentUsage().catch(() => undefined)
   }, 8_000).unref()
+  // Silently check installed coding agent versions in the background (never auto-installs).
+  setTimeout(() => {
+    void checkInstalledAgentUpdates(false).catch(() => undefined)
+  }, 12_000).unref()
   return { listener: { stop: () => bridge!.stop() }, health: { wait: Promise.resolve() } }
 }
 

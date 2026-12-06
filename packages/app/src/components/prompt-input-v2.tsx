@@ -56,7 +56,7 @@ export function PromptInputV2Composer(props: PromptInputV2ComposerProps) {
         controller={props.controller}
         borderUnderlay={props.borderUnderlay}
         class={props.class}
-        variantControlVisible={!props.controller.model.loading}
+        variantControlVisible={!props.controller.model.loading || !!props.controller.model.selection.current()?.id}
         accessControl={
           <PromptAccessControl
             providerID={props.controller.model.selection.current()?.provider?.id}
@@ -490,15 +490,13 @@ function PromptInputV2ModelControl(props: {
   onClose: () => void
   onUnpaidClick: () => void
 }) {
-  const shouldAnimate = createMemo<boolean>((previous) => previous ?? props.loading)
   const content = () => (
     <>
       <Show when={props.providerID}>
         {(providerID) => (
           <ProviderIcon
             id={providerID()}
-            class="size-4 shrink-0 opacity-40 group-hover:opacity-100 transition-opacity duration-150"
-            style={{ "will-change": "opacity", transform: "translateZ(0)" }}
+            class="size-4 shrink-0 opacity-80 group-hover:opacity-100 transition-opacity duration-150"
           />
         )}
       </Show>
@@ -509,7 +507,7 @@ function PromptInputV2ModelControl(props: {
     </>
   )
   return (
-    <Show when={!props.loading}>
+    <Show when={!props.loading || !!props.providerID}>
       <TooltipV2
         placement="top"
         gutter={4}
@@ -529,7 +527,6 @@ function PromptInputV2ModelControl(props: {
               variant="ghost-muted"
               size="normal"
               class="min-w-0 max-w-[220px] justify-start ![font-weight:440] group"
-              classList={{ "animate-in fade-in": shouldAnimate() }}
               style={{ height: "28px" }}
               onClick={props.onUnpaidClick}
             >
@@ -546,7 +543,6 @@ function PromptInputV2ModelControl(props: {
                 size="normal"
                 style={{ height: "28px" }}
                 class="min-w-0 max-w-[220px] justify-start ![font-weight:440] group"
-                classList={{ "animate-in fade-in": shouldAnimate() }}
                 data-action="prompt-model"
                 data-control-type="popover"
               >

@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createDeferred, createEffect, createMemo, createSignal, For, Show, startTransition } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useNavigate } from "@solidjs/router"
 import { Icon as IconV2 } from "@codeink/ui/v2/icon"
@@ -208,7 +208,7 @@ export function SessionSidebar(props: {
         status: "idle",
         open: true,
         draft: tab,
-        blankDraft: prompt.ready() && !prompt.dirty() && prompt.context.items().length === 0,
+        blankDraft: !title && (!prompt.ready() || (!prompt.dirty() && prompt.context.items().length === 0)),
       })
     })
     const sort = settings.general.sidebarSort()
@@ -221,24 +221,16 @@ export function SessionSidebar(props: {
     )
   })
 
+  const deferredSearch = createDeferred(() => props.search.trim().toLowerCase())
+
   const visibleItems = createMemo(() => {
-    const query = props.search.trim().toLowerCase()
+    const query = deferredSearch() ?? ""
     const list = items()
-    const blank = new Map<string, string>()
-    list.forEach((item) => {
-      if (!item.blankDraft) return
-      blank.set(`${item.server}\n${pathKey(item.directory)}`, item.key)
-    })
-    const route = layout.route()
-    if (route.type === "draft") {
-      const active = list.find((item) => item.draft?.draftID === route.draftID)
-      if (active?.blankDraft) blank.set(`${active.server}\n${pathKey(active.directory)}`, active.key)
-    }
     return list.filter(
       (item) =>
+        !item.blankDraft &&
         (view() !== "activity" || (!!item.sessionId && item.status !== "idle")) &&
         (view() !== "attention" || item.status === "attention") &&
-        (!item.blankDraft || blank.get(`${item.server}\n${pathKey(item.directory)}`) === item.key) &&
         (!query ||
           item.title.toLowerCase().includes(query) ||
           (item.project && displayName(item.project).toLowerCase().includes(query))),
@@ -284,14 +276,16 @@ export function SessionSidebar(props: {
   })
 
   const open = (item: SidebarItem, event?: MouseEvent) => {
-    if (item.draft) {
-      tabs.select(item.draft)
-      return
-    }
-    if (!item.sessionId) return
-    const tab = tabs.addSessionTab({ server: item.server, sessionId: item.sessionId })
-    if (event?.metaKey || event?.ctrlKey || event?.shiftKey) return
-    tabs.select(tab)
+    void startTransition(() => {
+      if (item.draft) {
+        tabs.select(item.draft)
+        return
+      }
+      if (!item.sessionId) return
+      const tab = tabs.addSessionTab({ server: item.server, sessionId: item.sessionId })
+      if (event?.metaKey || event?.ctrlKey || event?.shiftKey) return
+      tabs.select(tab)
+    })
   }
 
   const connection = (key: ServerConnection.Key) =>
@@ -529,47 +523,39 @@ export function SessionSidebar(props: {
                       data-sidebar-group={group.key}
                     >
                       <Show when={groupBy() !== "none"}>
-                        <div class="group/project relative">
+                        <div class="group/project relative mt-2 first:mt-0">
                           <MenuV2.Context>
                             <MenuV2.Context.Trigger
                               as="button"
                               type="button"
                               data-action="sidebar-group"
-                              class="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] leading-5 font-[440] text-v2-text-text-base hover:bg-[var(--v2-glass-surface-hover)] transition-colors duration-150"
+                              class="flex h-7 w-full items-center gap-1 rounded-lg px-2.5 text-left text-[12px] font-medium text-v2-text-text-faint hover:text-v2-text-text-muted transition-colors duration-150"
                               classList={{
-                                "pr-9": !!group.projectInfo,
-                                "!bg-[var(--v2-glass-surface-pressed)]": projectsOnly() && focused(group),
+                                "pr-8": !!group.projectInfo,
+                                "!bg-[var(--v2-glass-surface-pressed)] !text-v2-text-text-base":
+                                  projectsOnly() && focused(group),
                               }}
                               aria-expanded={projectsOnly() ? undefined : isOpen()}
                               aria-current={projectsOnly() && focused(group) ? "page" : undefined}
                               onClick={() => (projectsOnly() ? focusProject(group) : setExpanded(group.key, !isOpen()))}
                             >
-                              <Show
-                                when={group.project}
-                                fallback={
-                                  <IconV2
-                                    name="chevron-down"
-                                    size="small"
-                                    class={
-                                      isOpen()
-                                        ? "shrink-0 text-v2-icon-icon-muted"
-                                        : "shrink-0 -rotate-90 text-v2-icon-icon-muted"
-                                    }
-                                  />
-                                }
-                              >
+                              <span class="truncate">{group.label}</span>
+                              <Show when={!projectsOnly()}>
                                 <IconV2
-                                  name={isOpen() ? "folder-open" : "folder"}
-                                  size="normal"
-                                  class="shrink-0 text-v2-icon-icon-base"
+                                  name="chevron-down"
+                                  size="small"
+                                  class={
+                                    isOpen()
+                                      ? "size-3 shrink-0 text-v2-icon-icon-muted transition-transform duration-150"
+                                      : "size-3 shrink-0 -rotate-90 text-v2-icon-icon-muted transition-transform duration-150"
+                                  }
                                 />
                               </Show>
-                              <span class="min-w-0 flex-1 truncate">{group.label}</span>
                               <Show when={projectsOnly() && (working() || attention())}>
-                                <span class="flex size-4 shrink-0 items-center justify-center transition-opacity group-hover/project:opacity-0">
+                                <span class="ml-auto flex size-4 shrink-0 items-center justify-center transition-opacity group-hover/project:opacity-0">
                                   <Show
                                     when={working()}
-                                    fallback={<span class="size-2 rounded-full bg-v2-state-fg-warning" />}
+                                    fallback={<span class="size-1.5 rounded-full bg-v2-state-fg-warning" />}
                                   >
                                     <WorkingSpinner label={language.t("sidebar.sessions.group.working")} />
                                   </Show>
@@ -624,7 +610,7 @@ export function SessionSidebar(props: {
                             <button
                               type="button"
                               data-action="sidebar-project-new-chat-inline"
-                              class="absolute right-1 top-1 flex size-6 items-center justify-center rounded-md text-v2-icon-icon-muted opacity-0 transition-opacity hover:bg-[var(--v2-glass-surface-pressed)] hover:text-v2-icon-icon-base focus-visible:opacity-100 group-hover/project:opacity-100"
+                              class="absolute right-1 top-0.5 flex size-6 items-center justify-center rounded-md text-v2-icon-icon-muted opacity-0 transition-opacity hover:bg-[var(--v2-glass-surface-pressed)] hover:text-v2-icon-icon-base focus-visible:opacity-100 group-hover/project:opacity-100"
                               aria-label={language.t("sidebar.context.project.newChat")}
                               title={language.t("sidebar.context.project.newChat")}
                               onClick={() => newProjectChat(group)}
@@ -646,28 +632,17 @@ export function SessionSidebar(props: {
                                   data-session-id={item.sessionId}
                                   data-draft-id={item.draft?.draftID}
                                   aria-current={active(item) ? "page" : undefined}
-                                  class="group relative flex h-8 w-full min-w-0 items-center gap-2 rounded-md pr-2.5 text-left text-[13px] leading-5 font-[440] text-v2-text-text-base hover:bg-[var(--v2-glass-surface-hover)] transition-colors duration-150"
+                                  class="group relative flex h-[34px] w-full min-w-0 items-center gap-2 rounded-lg px-2.5 text-left text-[13px] leading-5 font-[420] text-v2-text-text-base hover:bg-[var(--v2-glass-surface-hover)] transition-colors duration-150"
                                   classList={{
                                     "!bg-[var(--v2-glass-surface-pressed)]": active(item),
-                                    // Align chat titles with the project name, past the folder icon.
-                                    "pl-9": groupBy() === "project",
-                                    "pl-2.5": groupBy() !== "project",
                                   }}
                                   onClick={(event) => open(item, event)}
                                   title={item.title}
                                 >
-                                  <Show when={item.status === "working"}>
-                                    {/* Sits in the indent under the folder icon so titles never shift. */}
-                                    <WorkingSpinner
-                                      class={
-                                        groupBy() === "project"
-                                          ? "absolute left-[11px] top-1/2 -translate-y-1/2"
-                                          : "shrink-0"
-                                      }
-                                      label={language.t("sidebar.sessions.group.working")}
-                                    />
-                                  </Show>
-                                  <span class="min-w-0 flex-1 truncate" data-slot="sidebar-session-title">
+                                  <span
+                                    class="min-w-0 flex-1 overflow-hidden whitespace-nowrap [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]"
+                                    data-slot="sidebar-session-title"
+                                  >
                                     {item.title}
                                   </span>
                                   <Show
@@ -679,13 +654,18 @@ export function SessionSidebar(props: {
                                       {getRelativeTime(new Date(item.updated).toISOString(), language.t)}
                                     </span>
                                   </Show>
+                                  <Show when={item.status === "working"}>
+                                    <span class="flex size-3.5 shrink-0 items-center justify-center">
+                                      <WorkingSpinner label={language.t("sidebar.sessions.group.working")} />
+                                    </span>
+                                  </Show>
                                   <Show when={item.status === "attention"}>
                                     <span
-                                      class="flex size-4 shrink-0 items-center justify-center"
+                                      class="flex size-3.5 shrink-0 items-center justify-center"
                                       data-slot="sidebar-session-attention"
                                     >
                                       <span
-                                        class="size-2 rounded-full bg-v2-state-fg-warning"
+                                        class="size-1.5 rounded-full bg-v2-state-fg-warning"
                                         aria-label={language.t("sidebar.sessions.group.attention")}
                                       />
                                     </span>
@@ -785,7 +765,7 @@ export function SessionSidebar(props: {
                             <button
                               type="button"
                               data-action="sidebar-group-more"
-                              class="h-8 pl-9 pr-3 text-left text-12-regular text-v2-text-text-faint hover:text-v2-text-text-base"
+                              class="h-7 px-2.5 text-left text-[12px] text-v2-text-text-faint hover:text-v2-text-text-base"
                               disabled={paging.loading[group.key]}
                               aria-busy={paging.loading[group.key] || undefined}
                               onClick={() => void showMore(group)}
@@ -797,7 +777,7 @@ export function SessionSidebar(props: {
                             <button
                               type="button"
                               data-action="sidebar-group-less"
-                              class="h-8 pl-9 pr-3 text-left text-12-regular text-v2-text-text-faint hover:text-v2-text-text-base"
+                              class="h-7 px-2.5 text-left text-[12px] text-v2-text-text-faint hover:text-v2-text-text-base"
                               onClick={() => setPaging("groups", group.key, defaultLimit())}
                             >
                               {language.t("sidebar.sessions.showLess")}
@@ -839,16 +819,18 @@ export function SessionSidebar(props: {
           </Show>
         </Show>
       </div>
-      <button
-        type="button"
-        data-action="sidebar-settings"
-        class="mt-1 flex h-10 shrink-0 items-center gap-2.5 rounded-md border-t border-v2-border-border-muted px-2.5 text-left text-12-medium text-v2-text-text-muted hover:text-v2-text-text-base"
-        classList={{ "text-v2-text-text-base": layout.route().type === "settings" }}
-        onClick={() => navigate(settingsHref(layout.route()))}
-      >
-        <IconV2 name="settings-gear" size="normal" />
-        {language.t("sidebar.settings")}
-      </button>
+      <div class="mt-1 shrink-0 border-t border-v2-border-border-muted/60 pt-1.5">
+        <button
+          type="button"
+          data-action="sidebar-settings"
+          class="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] font-[420] text-v2-text-text-muted hover:bg-[var(--v2-glass-surface-hover)] hover:text-v2-text-text-base transition-colors duration-150"
+          classList={{ "!text-v2-text-text-base !bg-[var(--v2-glass-surface-pressed)]": layout.route().type === "settings" }}
+          onClick={() => navigate(settingsHref(layout.route()))}
+        >
+          <IconV2 name="settings-gear" size="normal" class="text-v2-icon-icon-muted" />
+          <span>{language.t("sidebar.settings")}</span>
+        </button>
+      </div>
     </div>
   )
 }
@@ -922,15 +904,11 @@ function groupFor(
 
 function WorkingSpinner(props: { class?: string; label: string }) {
   return (
-    <svg
+    <span
       data-slot="sidebar-session-state"
-      viewBox="0 0 16 16"
-      role="img"
+      role="status"
       aria-label={props.label}
-      class={`size-3.5 text-v2-icon-icon-base animate-[sidebar-spin_0.8s_linear_infinite] motion-reduce:animate-none ${props.class ?? ""}`}
-    >
-      <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-opacity="0.2" stroke-width="2" />
-      <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-    </svg>
+      class={`inline-flex size-1.5 items-center justify-center rounded-full bg-v2-background-bg-accent animate-pulse motion-reduce:animate-none ${props.class ?? ""}`}
+    />
   )
 }

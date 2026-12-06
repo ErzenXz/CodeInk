@@ -884,7 +884,8 @@ export default function Page() {
   let scrollMark = 0
   let messageMark = 0
 
-  const scrollGestureWindowMs = 250
+  const scrollGestureWindowMs = 400
+  let scrollGestureAt = 0
 
   const markScrollGesture = (target?: EventTarget | null) => {
     const root = scroller
@@ -894,10 +895,10 @@ export default function Page() {
     const nested = el?.closest("[data-scrollable]")
     if (nested && nested !== root) return
 
-    setUi("scrollGesture", Date.now())
+    scrollGestureAt = Date.now()
   }
 
-  const hasScrollGesture = () => Date.now() - ui.scrollGesture < scrollGestureWindowMs
+  const hasScrollGesture = () => Date.now() - scrollGestureAt < scrollGestureWindowMs
 
   createEffect(
     on(
@@ -2321,7 +2322,8 @@ export default function Page() {
             <div onPointerDown={() => size.start()}>
               <ResizeHandle
                 classList={{
-                  "-end-1": settings.general.newLayoutDesigns(),
+                  "-end-1": settings.general.newLayoutDesigns() && !flatSidebar(),
+                  "z-30": true,
                 }}
                 direction="horizontal"
                 size={sessionPanelResizedWidth()}
@@ -2382,6 +2384,7 @@ export default function Page() {
                       reviewSnap={ui.reviewSnap}
                       size={size}
                       stacked={desktopV2PanelLayout().stacked}
+                      flat={flatSidebar()}
                     />
                   </Suspense>
                 </div>

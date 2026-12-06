@@ -13,24 +13,38 @@ const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumF
 const currency = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 2 })
 const resetTime = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })
 
+let cachedUsageEnabled: boolean | undefined
+let cachedUsageReports: AgentUsageReport[] | undefined
+
 export const SettingsUsageV2: Component = () => {
   const platform = usePlatform()
   const language = useLanguage()
-  const [monitoring, setMonitoring] = createStore({ enabled: undefined as boolean | undefined, saving: false })
+  const [monitoring, setMonitoring] = createStore({ enabled: cachedUsageEnabled, saving: false })
   const [reports, { refetch }] = createResource(
     () => monitoring.enabled === true,
-    (_, info): Promise<AgentUsageReport[]> =>
-      platform.agentWorkspace?.usage(info.refetching === true) ?? Promise.resolve([]),
+    async (_, info): Promise<AgentUsageReport[]> =>
+      (cachedUsageReports = (await platform.agentWorkspace?.usage(info.refetching === true)) ?? []),
+    { initialValue: cachedUsageReports },
   )
   // Read through `state` so loading never suspends the settings page.
-  const loaded = () => (reports.state === "ready" || reports.state === "refreshing" ? reports.latest : undefined)
+  const loaded = () =>
+    reports.state === "ready" || reports.state === "refreshing" ? reports.latest : cachedUsageReports
   const ago = (time: number) => getRelativeTime(new Date(time).toISOString(), language.t)
   onMount(() => {
     if (!platform.agentWorkspace) return
     void platform.agentWorkspace.usageMonitoringEnabled()
-      .then((enabled) => setMonitoring("enabled", enabled))
-      .catch(() => setMonitoring("enabled", false))
-    const unsubscribe = platform.agentWorkspace.onUsageMonitoringChange((enabled) => setMonitoring("enabled", enabled))
+      .then((enabled) => {
+        cachedUsageEnabled = enabled
+        setMonitoring("enabled", enabled)
+      })
+      .catch(() => {
+        cachedUsageEnabled = false
+        setMonitoring("enabled", false)
+      })
+    const unsubscribe = platform.agentWorkspace.onUsageMonitoringChange((enabled) => {
+      cachedUsageEnabled = enabled
+      setMonitoring("enabled", enabled)
+    })
     const timer = setInterval(() => {
       if (monitoring.enabled && !reports.loading) void refetch()
     }, 5 * 60_000)

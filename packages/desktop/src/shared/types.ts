@@ -1,4 +1,4 @@
-export type Protocol = "codex" | "claude" | "opencode" | "pi" | "acp" | "codeink"
+export type Protocol = "codex" | "claude" | "opencode" | "pi" | "acp"
 export type ToolInfo = {
   name: string
   input?: Record<string, unknown>
@@ -113,6 +113,8 @@ export type AgentExtension = {
   enabled?: boolean
   /** Whether CodeInk can flip `enabled` through the agent's own API or CLI. */
   toggleable: boolean
+  /** Whether CodeInk can safely remove/uninstall this item without breaking system or plugin internals. */
+  removable?: boolean
   status?: string
   tools?: number
 }
@@ -158,4 +160,28 @@ export type AgentInstructions = {
   path: string
   content: string
   exists: boolean
+}
+export type AgentUpdateInfo = {
+  agentID: string
+  name: string
+  currentVersion?: string
+  latestVersion?: string
+  updateAvailable: boolean
+  canAutoUpdate: boolean
+  command?: string
+  checkedAt: number
+}
+export type GitCheckpoint = {
+  id: string
+  ref: string
+  label: string
+  createdAt: number
+  filesChanged: number
+  directory: string
+}
+export type ProjectVerifyResult = {
+  ok: boolean
+  command: string
+  output: string
+  durationMs: number
 }
